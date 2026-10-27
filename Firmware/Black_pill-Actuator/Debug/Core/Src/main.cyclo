@@ -1,0 +1,12 @@
+../Core/Src/main.c:84:13:uart_poll	3
+../Core/Src/main.c:95:6:HAL_UART_ErrorCallback	2
+../Core/Src/main.c:109:5:main	4
+../Core/Src/main.c:192:6:SystemClock_Config	3
+../Core/Src/main.c:239:13:MX_CRC_Init	2
+../Core/Src/main.c:265:13:MX_I2C1_Init	2
+../Core/Src/main.c:299:13:MX_TIM1_Init	5
+../Core/Src/main.c:364:13:MX_TIM3_Init	3
+../Core/Src/main.c:413:13:MX_USART1_UART_Init	2
+../Core/Src/main.c:444:13:MX_DMA_Init	1
+../Core/Src/main.c:466:13:MX_GPIO_Init	1
+../Core/Src/main.c:501:6:Error_Handler	1
