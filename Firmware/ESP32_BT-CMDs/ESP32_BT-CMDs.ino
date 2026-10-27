@@ -37,6 +37,8 @@
 
 namespace Config {
 
+constexpr int LED_PIN = 2;   // onboard LED on most ESP32 DevKits
+
 constexpr char DEVICE_NAME[] = "WILLY_WONKA";
 
 // UART connection to STM32
@@ -72,6 +74,9 @@ HardwareSerial STM32(2);
 NimBLECharacteristic* txCharacteristic = nullptr;
 
 bool bleConnected = false;
+
+unsigned long lastBlink = 0;
+bool ledState = false;
 
 // ============================================================
 // Command handling
@@ -227,6 +232,9 @@ void setup()
 {
     Serial.begin(115200);
 
+    pinMode(Config::LED_PIN, OUTPUT);
+    digitalWrite(Config::LED_PIN, LOW);
+
     STM32.begin(
         Config::UART_BAUD,
         SERIAL_8N1,
@@ -245,6 +253,15 @@ void setup()
 
 void loop()
 {
+    if (bleConnected) {
+        digitalWrite(Config::LED_PIN, HIGH);          // solid = connected
+    } else if (millis() - lastBlink >= 500) {         // blink = waiting
+        lastBlink = millis();
+        ledState = !ledState;
+        digitalWrite(Config::LED_PIN, ledState);
+        Serial.println(ledState ? "LED ON" : "LED OFF");   // temporary test
+    }
+
     // Forward responses from STM32 to the BLE client.
     static String responseBuffer;
 

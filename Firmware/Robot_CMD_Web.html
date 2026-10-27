@@ -467,7 +467,7 @@ connectBtn.addEventListener('click', async () => {
   if (!navigator.bluetooth){ logToTerminal("[ERROR] Web Bluetooth not supported (use Chrome/Edge).", "text-[#ff4d4f]"); return; }
   try {
     bleDevice = await navigator.bluetooth.requestDevice({
-      filters: [{ name: BLE_NAME }],
+      filters: [{ services: [BLE_SERVICE] }],
       optionalServices: [BLE_SERVICE]
     });
     bleDevice.addEventListener('gattserverdisconnected', () => {
