@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MECHATRONICS 6-DOF ARM — Web Bluetooth & Inverse Kinematics Dashboard</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #0b0f17;
+      color: #e2e8f0;
+    }
+    .mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .card-panel {
+      background: #131924;
+      border: 1px solid #1e293b;
+      border-radius: 14px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+    input[type=range] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      background: #1e293b;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #38bdf8;
+      cursor: pointer;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.8);
+      border: 2px solid #e0f2fe;
+    }
+    .slider-purple::-webkit-slider-thumb {
+      background: #818cf8 !important;
+      box-shadow: 0 0 12px rgba(129, 140, 248, 0.8) !important;
+    }
+  </style>
+</head>
+<body class="min-h-screen p-4 md:p-6 lg:p-8">
+  <div class="max-w-7xl mx-auto space-y-5">
+
+    <!-- TOP HEADER BAR -->
+    <header class="card-panel p-4 md:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      <div class="flex items-center gap-4">
+        <div class="w-12 h-12 rounded-xl bg-slate-800/90 border border-sky-500/30 flex items-center justify-center text-sky-400 font-bold text-xl shadow-inner">
+          &#9881;
+        </div>
+        <div>
+          <h1 class="text-lg md:text-xl font-extrabold tracking-wide text-white uppercase">MECHATRONICS 6-DOF ARM</h1>
+          <p class="text-xs md:text-sm text-slate-400">Advanced Web Bluetooth Control &amp; Validated PRRR Inverse Kinematics Dashboard</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 self-end sm:self-auto bg-slate-900/90 px-4 py-2 rounded-xl border border-slate-800">
+        <span id="bleDot" class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>
+        <span id="bleStatusText" class="text-xs font-bold tracking-wider uppercase text-slate-300">DISCONNECTED</span>
+        <button id="btnConnectBle" class="ml-2 px-4 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white font-semibold text-xs uppercase tracking-wider transition">
+          CONNECT
+        </button>
+      </div>
+    </header>
+
+    <!-- QUICK AUTOMATION PRESETS BAR -->
+    <section class="card-panel px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+        <span class="text-xs font-bold uppercase tracking-wider text-slate-300">QUICK AUTOMATION PRESETS</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-2.5">
+        <button id="btnPresetHome" class="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-sky-300 transition flex items-center gap-1.5">
+          <span>&#127968;</span> Home Position
+        </button>
+        <button id="btnPresetPickup" class="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-rose-300 transition flex items-center gap-1.5">
+          <span>&#127919;</span> Pick Up Item
+        </button>
+        <button id="btnPresetExtend" class="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-emerald-300 transition flex items-center gap-1.5">
+          <span>&#128207;</span> Fully Extended
+        </button>
+      </div>
+    </section>
+
+    <!-- MAIN GRID: LEFT = 6-DOF SLIDERS | RIGHT = IK SOLVER & LIVE KINEMATIC CANVAS -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+      <!-- 6-DOF ACTUATOR SLIDERS (7 COLUMNS ON LG) -->
+      <div class="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
+
+        <!-- 01 Rail Linear Motion -->
+        <div class="card-panel p-5 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <div class="flex items-center gap-2.5">
+                <span class="w-7 h-7 rounded-full bg-slate-800 border border-slate-700 text-sky-400 text-xs font-bold flex items-center justify-center">01</span>
+                <span class="font-bold text-sm text-white">Rail Linear Motion</span>
+              </div>
+              <div class="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 mono text-xs font-bold text-sky-400">
+                <span id="valRailCm">30.0</span> <span class="text-slate-400 font-normal">cm</span>
+              </div>
+            </div>
+            <p class="text-xs text-slate-400 mb-4">Linear slide track limit: 0 to 100 cm (0–1000 mm)</p>
+          </div>
+          <div>
+            <input id="sliderRail" type="range" min="0" max="100" step="0.5" value="30">
+            <div class="flex justify-between text-[10px] mono text-slate-400 mt-2">
+              <span>0 CM</span>
+              <span>50 CM</span>
+              <span>100 CM</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 02 Base Rotation -->
+        <div class="card-panel p-5 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <div class="flex items-center gap-2.5">
+                <span class="w-7 h-7 rounded-full bg-slate-800 border border-slate-700 text-indigo-400 text-xs font-bold flex items-center justify-center">02</span>
+                <span class="font-bold text-sm text-white">Base Rotation</span>
+              </div>
+              <div class="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 mono text-xs font-bold text-indigo-400">
+                <span id="valBaseDeg">90.0</span> <span class="text-slate-400 font-normal">&deg;</span>
+              </div>
+            </div>
+            <p class="text-xs text-slate-400 mb-4">Base swivel servo angle: 0&deg; to 180&deg;</p>
+          </div>
+          <div>
+            <input id="sliderBase" type="range" min="0" max="180" step="0.5" value="90" class="slider-purple">
+            <div class="flex justify-between text-[10px] mono text-slate-400 mt-2">
+              <span>0&deg;</span>
+              <span>90&deg;</span>
+              <span>180&deg;</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 03 Arm Joint 1 (Shoulder) -->
+        <div class="card-panel p-5 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <div class="flex items-center gap-2.5">
+                <span class="w-7 h-7 rounded-full bg-slate-800 border border-slate-700 text-indigo-400 text-xs font-bold flex items-center justify-center">03</span>
+                <span class="font-bold text-sm text-white">Arm Joint 1 (Shoulder)</span>
+              </div>
+              <div class="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 mono text-xs font-bold text-indigo-400">
+                <span id="valShoulderDeg">62.3</span> <span class="text-slate-400 font-normal">&deg;</span>
+              </div>
+            </div>
+            <p class="text-xs text-slate-400 mb-4">Primary shoulder actuator angle (&theta;<sub>1</sub>): 15&deg; to 135&deg;</p>
+          </div>
+          <div>
+            <input id="sliderShoulder" type="range" min="15" max="135" step="0.5" value="62.3" class="slider-purple">
+            <div class="flex justify-between text-[10px] mono text-slate-400 mt-2">
+              <span>15&deg;</span>
+              <span>90&deg;</span>
+              <span>135&deg;</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 04 Arm Joint 2 (Elbow) -->
+        <div class="card-panel p-5 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <div class="flex items-center gap-2.5">
+                <span class="w-7 h-7 rounded-full bg-slate-800 border border-slate-700 text-indigo-400 text-xs font-bold flex items-center justify-center">04</span>
+                <span class="font-bold text-sm text-white">Arm Joint 2 (Elbow)</span>
+              </div>
+              <div class="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 mono text-xs font-bold text-indigo-400">
+                <span id="valElbowDeg">133.6</span> <span class="text-slate-400 font-normal">&deg;</span>
+              </div>
+            </div>
+            <p class="text-xs text-slate-400 mb-4">Secondary elbow actuator (90&deg; + &theta;<sub>2</sub>): 45&deg; to 155&deg;</p>
+          </div>
+          <div>
+            <input id="sliderElbow" type="range" min="45" max="155" step="0.5" value="133.6" class="slider-purple">
+            <div class="flex justify-between text-[10px] mono text-slate-400 mt-2">
+              <span>45&deg;</span>
+              <span>90&deg;</span>
+              <span>155&deg;</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 05 Gripper Rotation (Wrist) -->
+        <div class="card-panel p-5 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <div class="flex items-center gap-2.5">
+                <span class="w-7 h-7 rounded-full bg-slate-800 border border-slate-700 text-sky-400 text-xs font-bold flex items-center justify-center">05</span>
+                <span class="font-bold text-sm text-white">Gripper Rotation (Wrist)</span>
+              </div>
+              <div class="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 mono text-xs font-bold text-sky-400">
+                <span id="valWristDeg">90.0</span> <span class="text-slate-400 font-normal">&deg;</span>
+              </div>
+            </div>
+            <p class="text-xs text-slate-400 mb-4">Wrist orientation servo roll: 0&deg; to 180&deg;</p>
+          </div>
+          <div>
+            <input id="sliderWrist" type="range" min="0" max="180" step="1" value="90">
+            <div class="flex justify-between text-[10px] mono text-slate-400 mt-2">
+              <span>0&deg;</span>
+              <span>90&deg;</span>
+              <span>180&deg;</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 06 Gripper Jaw (Open/Close) -->
+        <div class="card-panel p-5 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <div class="flex items-center gap-2.5">
+                <span class="w-7 h-7 rounded-full bg-slate-800 border border-slate-700 text-sky-400 text-xs font-bold flex items-center justify-center">06</span>
+                <span class="font-bold text-sm text-white">Gripper Jaw (Open/Close)</span>
+              </div>
+              <div class="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 mono text-xs font-bold text-sky-400">
+                <span id="valGripperDeg">140.0</span> <span class="text-slate-400 font-normal">&deg;</span>
+              </div>
+            </div>
+            <p class="text-xs text-slate-400 mb-4">3-tip claw grasp mechanism: 0&deg; (open) to 180&deg; (closed)</p>
+          </div>
+          <div>
+            <input id="sliderGripper" type="range" min="0" max="180" step="1" value="140">
+            <div class="flex justify-between text-[10px] mono text-slate-400 mt-2">
+              <span>0&deg;</span>
+              <span>90&deg;</span>
+              <span>180&deg;</span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- RIGHT COLUMN: 3D CARTESIAN IK SOLVER & LIVE VISUALIZER (5 COLUMNS ON LG) -->
+      <div class="lg:col-span-5 flex flex-col gap-4">
+
+        <!-- CARTESIAN (X, Y, Z) INVERSE KINEMATICS SOLVER -->
+        <div class="card-panel p-5 space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div>
+              <h2 class="text-sm font-bold uppercase tracking-wider text-sky-400">3D Cartesian IK Solver (X, Y, Z)</h2>
+              <p class="text-xs text-slate-400">L<sub>0</sub>=127, L<sub>1</sub>=148, L<sub>2</sub>=160, Off=35.35, Drop=147.69 mm</p>
+            </div>
+            <span id="ikStatusBadge" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+              REACHABLE
+            </span>
+          </div>
+
+          <div class="grid grid-cols-3 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-400 uppercase mb-1">Target X (mm)</label>
+              <input id="inputX" type="number" min="-330" max="1330" step="5" value="300" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 mono text-sm text-white focus:border-sky-500 outline-none">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-400 uppercase mb-1">Target Y (mm)</label>
+              <input id="inputY" type="number" min="45" max="338" step="5" value="220" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 mono text-sm text-white focus:border-sky-500 outline-none">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-400 uppercase mb-1">Target Z (mm)</label>
+              <input id="inputZ" type="number" min="-100" max="235" step="5" value="0" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 mono text-sm text-white focus:border-sky-500 outline-none">
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 pt-1">
+            <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+              <input id="chkOrthogonalRail" type="checkbox" checked class="rounded bg-slate-800 border-slate-600 text-sky-500">
+              <span>Orthogonal Rail Mode (&theta;<sub>base</sub> = 90&deg;)</span>
+            </label>
+            <button id="btnSolveIk" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs uppercase tracking-wider transition">
+              Solve IK &amp; Move
+            </button>
+          </div>
+
+          <!-- LIVE FORWARD KINEMATICS READOUT -->
+          <div class="bg-slate-900/90 rounded-xl p-3 border border-slate-800 grid grid-cols-4 gap-2 text-center">
+            <div>
+              <div class="text-[10px] text-slate-400 uppercase">FK X (mm)</div>
+              <div id="readoutX" class="mono text-sm font-bold text-white">300.0</div>
+            </div>
+            <div>
+              <div class="text-[10px] text-slate-400 uppercase">FK Y (mm)</div>
+              <div id="readoutY" class="mono text-sm font-bold text-white">220.0</div>
+            </div>
+            <div>
+              <div class="text-[10px] text-slate-400 uppercase">FK Z (mm)</div>
+              <div id="readoutZ" class="mono text-sm font-bold text-white">0.0</div>
+            </div>
+            <div>
+              <div class="text-[10px] text-slate-400 uppercase">Reach R (mm)</div>
+              <div id="readoutR" class="mono text-sm font-bold text-sky-400">220.0</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- LIVE SIDE-PROFILE KINEMATIC CANVAS -->
+        <div class="card-panel p-4 flex-1 flex flex-col">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-300">Live Side-Profile Linkage View (R–Z Plane)</span>
+            <span id="txPacketPreview" class="mono text-[11px] text-sky-400 bg-slate-900 px-2 py-0.5 rounded border border-slate-800">J:30.0,90.0,62.3,133.6,90,140</span>
+          </div>
+          <div class="relative w-full h-64 bg-slate-950 rounded-xl border border-slate-800 overflow-hidden">
+            <canvas id="armCanvas" class="w-full h-full block"></canvas>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // VALIDATED ROBOT KINEMATIC CONSTANTS (mm)
+    // =========================================================================
+    const RAIL_MAX_MM = 1000.0;
+    const L0_MM       = 127.00;
+    const L1_MM       = 148.00;
+    const L2_MM       = 160.00;
+    const L_WRIST_MM  = 35.35;
+    const L_DROP_MM   = 147.69; // 67.90 + 79.79 mm
+
+    const sliderRail     = document.getElementById('sliderRail');
+    const sliderBase     = document.getElementById('sliderBase');
+    const sliderShoulder = document.getElementById('sliderShoulder');
+    const sliderElbow    = document.getElementById('sliderElbow');
+    const sliderWrist    = document.getElementById('sliderWrist');
+    const sliderGripper  = document.getElementById('sliderGripper');
+
+    const valRailCm      = document.getElementById('valRailCm');
+    const valBaseDeg     = document.getElementById('valBaseDeg');
+    const valShoulderDeg = document.getElementById('valShoulderDeg');
+    const valElbowDeg    = document.getElementById('valElbowDeg');
+    const valWristDeg    = document.getElementById('valWristDeg');
+    const valGripperDeg  = document.getElementById('valGripperDeg');
+
+    const inputX = document.getElementById('inputX');
+    const inputY = document.getElementById('inputY');
+    const inputZ = document.getElementById('inputZ');
+    const chkOrthogonalRail = document.getElementById('chkOrthogonalRail');
+    const ikStatusBadge     = document.getElementById('ikStatusBadge');
+
+    const readoutX = document.getElementById('readoutX');
+    const readoutY = document.getElementById('readoutY');
+    const readoutZ = document.getElementById('readoutZ');
+    const readoutR = document.getElementById('readoutR');
+    const txPacketPreview = document.getElementById('txPacketPreview');
+
+    const armCanvas = document.getElementById('armCanvas');
+    const ctx = armCanvas.getContext('2d');
+
+    // Web Bluetooth State
+    let bleDevice = null;
+    let bleRxChar = null;
+    const BLE_SERVICE_UUID = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+    const BLE_RX_UUID      = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
+
+    function computeFK() {
+      const rail_mm = parseFloat(sliderRail.value) * 10.0;
+      const base_deg = parseFloat(sliderBase.value);
+      const t1_deg = parseFloat(sliderShoulder.value);
+      const elbow_slider_deg = parseFloat(sliderElbow.value);
+      const t2_deg = elbow_slider_deg - 90.0;
+
+      const t_base = base_deg * Math.PI / 180.0;
+      const t1 = t1_deg * Math.PI / 180.0;
+      const t2 = t2_deg * Math.PI / 180.0;
+
+      const R = L1_MM * Math.cos(t1) + L2_MM * Math.cos(t2) + L_WRIST_MM;
+      const X = rail_mm + R * Math.cos(t_base);
+      const Y = R * Math.sin(t_base);
+      const Z = L0_MM + L1_MM * Math.sin(t1) - L2_MM * Math.sin(t2) - L_DROP_MM;
+
+      return { rail_mm, base_deg, t1_deg, t2_deg, elbow_slider_deg, R, X, Y, Z };
+    }
+
+    function solveIK(targetX, targetY, targetZ, orthogonalMode) {
+      if (targetY < 0) {
+        return { ok: false, msg: 'Y < 0 (Behind Rail)' };
+      }
+      let x_rail = parseFloat(sliderRail.value) * 10.0;
+      if (orthogonalMode) {
+        x_rail = Math.min(Math.max(targetX, 0.0), RAIL_MAX_MM);
+      } else {
+        const dx_c = targetX - x_rail;
+        const r_c = Math.hypot(dx_c, targetY);
+        if (r_c < 130.0 || r_c > 325.0) {
+          x_rail = Math.min(Math.max(targetX, 0.0), RAIL_MAX_MM);
+        }
+      }
+
+      const dx = targetX - x_rail;
+      const dy = targetY;
+      const R = Math.hypot(dx, dy);
+      const base_deg = (R < 1e-4) ? 90.0 : (Math.atan2(dy, dx) * 180.0 / Math.PI);
+
+      const r_w = R - L_WRIST_MM;
+      const z_w = (targetZ + L_DROP_MM) - L0_MM;
+      if (r_w <= 0) {
+        return { ok: false, msg: 'Target Too Close Radially' };
+      }
+
+      const D_sq = r_w * r_w + z_w * z_w;
+      const D = Math.sqrt(D_sq);
+      if (D > (L1_MM + L2_MM) || D < Math.abs(L1_MM - L2_MM)) {
+        return { ok: false, msg: 'Out of Reach (D=' + D.toFixed(0) + 'mm)' };
+      }
+
+      let cos_alpha = (L1_MM * L1_MM + D_sq - L2_MM * L2_MM) / (2.0 * L1_MM * D);
+      cos_alpha = Math.min(Math.max(cos_alpha, -1.0), 1.0);
+      const alpha = Math.acos(cos_alpha);
+      const gamma = Math.atan2(z_w, r_w);
+
+      const t1_rad = gamma + alpha;
+      const t2_rad = Math.atan2(L1_MM * Math.sin(t1_rad) - z_w, r_w - L1_MM * Math.cos(t1_rad));
+
+      const t1_deg = t1_rad * 180.0 / Math.PI;
+      const t2_deg = t2_rad * 180.0 / Math.PI;
+      const internal_deg = 180.0 - (t1_deg + t2_deg);
+
+      if (t1_deg < 15.0 || t1_deg > 135.0) {
+        return { ok: false, msg: 'Shoulder Limit (' + t1_deg.toFixed(0) + '°)' };
+      }
+      if (t2_deg < -45.0 || t2_deg > 65.0) {
+        return { ok: false, msg: 'Elbow Limit (' + t2_deg.toFixed(0) + '°)' };
+      }
+      if (internal_deg < 35.0 || internal_deg > 170.0) {
+        return { ok: false, msg: 'Linkage Singularity Guard' };
+      }
+
+      return {
+        ok: true,
+        msg: 'REACHABLE',
+        rail_cm: x_rail / 10.0,
+        base_deg: base_deg,
+        t1_deg: t1_deg,
+        elbow_slider_deg: 90.0 + t2_deg
+      };
+    }
+
+    async function sendBlePacket(packet) {
+      txPacketPreview.textContent = packet;
+      if (bleRxChar) {
+        try {
+          const encoder = new TextEncoder();
+          await bleRxChar.writeValue(encoder.encode(packet + '\n'));
+        } catch (err) {
+          console.error('BLE Write Error:', err);
+        }
+      }
+    }
+
+    function drawArmCanvas(fk) {
+      const rect = armCanvas.parentElement.getBoundingClientRect();
+      if (armCanvas.width !== rect.width || armCanvas.height !== rect.height) {
+        armCanvas.width = rect.width;
+        armCanvas.height = rect.height;
+      }
+      const W = armCanvas.width;
+      const H = armCanvas.height;
+      ctx.clearRect(0, 0, W, H);
+
+      const originX = 65;
+      const originY = H - 55; // Z = 0 table surface
+      const scale = Math.min((W - 110) / 380.0, (H - 70) / 310.0);
+
+      function toScreen(r, z) {
+        return [originX + r * scale, originY - z * scale];
+      }
+
+      // Draw Grid & Table Surface (Z = 0)
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1;
+      for (let r = 0; r <= 350; r += 50) {
+        const [sx] = toScreen(r, 0);
+        ctx.beginPath();
+        ctx.moveTo(sx, 0);
+        ctx.lineTo(sx, H);
+        ctx.stroke();
+      }
+      for (let z = -50; z <= 250; z += 50) {
+        const [, sy] = toScreen(0, z);
+        ctx.beginPath();
+        ctx.moveTo(0, sy);
+        ctx.lineTo(W, sy);
+        ctx.stroke();
+      }
+
+      // Table plane line
+      const [t0x, t0y] = toScreen(-20, 0);
+      const [t1x, t1y] = toScreen(370, 0);
+      ctx.strokeStyle = '#f97316';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(t0x, t0y);
+      ctx.lineTo(t1x, t1y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Joint positions in (R, Z)
+      const t1 = fk.t1_deg * Math.PI / 180.0;
+      const t2 = fk.t2_deg * Math.PI / 180.0;
+
+      const pBase0 = [0, 0];
+      const pShoulder = [0, L0_MM];
+      const pElbow = [L1_MM * Math.cos(t1), L0_MM + L1_MM * Math.sin(t1)];
+      const pWristBolt = [pElbow[0] + L2_MM * Math.cos(t2), pElbow[1] - L2_MM * Math.sin(t2)];
+      const pGripAxis = [pWristBolt[0] + L_WRIST_MM, pWristBolt[1]];
+      const pFingertip = [pGripAxis[0], pGripAxis[1] - L_DROP_MM];
+
+      function drawLink(pA, pB, color, width) {
+        const [xA, yA] = toScreen(pA[0], pA[1]);
+        const [xB, yB] = toScreen(pB[0], pB[1]);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(xA, yA);
+        ctx.lineTo(xB, yB);
+        ctx.stroke();
+      }
+
+      // L0 Base Column
+      drawLink(pBase0, pShoulder, '#eab308', 6);
+      // L1 Upper Arm
+      drawLink(pShoulder, pElbow, '#ef4444', 6);
+      // L2 Forearm
+      drawLink(pElbow, pWristBolt, '#06b6d4', 6);
+      // Seg 1: Wrist Horizontal Offset
+      drawLink(pWristBolt, pGripAxis, '#4ade80', 4);
+      // Seg 2+3: Gripper Vertical Drop
+      drawLink(pGripAxis, pFingertip, '#4ade80', 4);
+
+      // Draw Bolts
+      [pShoulder, pElbow, pWristBolt, pGripAxis, pFingertip].forEach((pt, i) => {
+        const [px, py] = toScreen(pt[0], pt[1]);
+        ctx.fillStyle = i === 4 ? '#4ade80' : '#ffffff';
+        ctx.beginPath();
+        ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    function updateFromSliders(sendBle = true) {
+      valRailCm.textContent      = parseFloat(sliderRail.value).toFixed(1);
+      valBaseDeg.textContent     = parseFloat(sliderBase.value).toFixed(1);
+      valShoulderDeg.textContent = parseFloat(sliderShoulder.value).toFixed(1);
+      valElbowDeg.textContent    = parseFloat(sliderElbow.value).toFixed(1);
+      valWristDeg.textContent    = parseFloat(sliderWrist.value).toFixed(0);
+      valGripperDeg.textContent  = parseFloat(sliderGripper.value).toFixed(0);
+
+      const fk = computeFK();
+      readoutX.textContent = fk.X.toFixed(1);
+      readoutY.textContent = fk.Y.toFixed(1);
+      readoutZ.textContent = fk.Z.toFixed(1);
+      readoutR.textContent = fk.R.toFixed(1);
+
+      inputX.value = Math.round(fk.X);
+      inputY.value = Math.round(fk.Y);
+      inputZ.value = Math.round(fk.Z);
+
+      drawArmCanvas(fk);
+
+      if (sendBle) {
+        const pkt = `J:${parseFloat(sliderRail.value).toFixed(1)},${parseFloat(sliderBase.value).toFixed(1)},${parseFloat(sliderShoulder.value).toFixed(1)},${parseFloat(sliderElbow.value).toFixed(1)},${sliderWrist.value},${sliderGripper.value}`;
+        sendBlePacket(pkt);
+      }
+    }
+
+    [sliderRail, sliderBase, sliderShoulder, sliderElbow, sliderWrist, sliderGripper].forEach(el => {
+      el.addEventListener('input', () => updateFromSliders(true));
+    });
+
+    document.getElementById('btnSolveIk').addEventListener('click', () => {
+      const tx = parseFloat(inputX.value);
+      const ty = parseFloat(inputY.value);
+      const tz = parseFloat(inputZ.value);
+      const ortho = chkOrthogonalRail.checked;
+
+      const res = solveIK(tx, ty, tz, ortho);
+      if (!res.ok) {
+        ikStatusBadge.textContent = res.msg;
+        ikStatusBadge.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30';
+        return;
+      }
+
+      ikStatusBadge.textContent = 'REACHABLE';
+      ikStatusBadge.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+
+      sliderRail.value     = res.rail_cm.toFixed(1);
+      sliderBase.value     = res.base_deg.toFixed(1);
+      sliderShoulder.value = res.t1_deg.toFixed(1);
+      sliderElbow.value    = res.elbow_slider_deg.toFixed(1);
+
+      updateFromSliders(false);
+      sendBlePacket(`IK:${tx.toFixed(1)},${ty.toFixed(1)},${tz.toFixed(1)},${sliderWrist.value},${sliderGripper.value}`);
+    });
+
+    // Presets
+    document.getElementById('btnPresetHome').addEventListener('click', () => {
+      sliderRail.value = 30;
+      sliderBase.value = 90;
+      sliderShoulder.value = 75;
+      sliderElbow.value = 105;
+      sliderWrist.value = 90;
+      sliderGripper.value = 90;
+      updateFromSliders(false);
+      sendBlePacket('PRESET:HOME');
+    });
+
+    document.getElementById('btnPresetPickup').addEventListener('click', () => {
+      inputY.value = 230;
+      inputZ.value = 5;
+      sliderGripper.value = 140;
+      document.getElementById('btnSolveIk').click();
+    });
+
+    document.getElementById('btnPresetExtend').addEventListener('click', () => {
+      inputY.value = 325;
+      inputZ.value = 60;
+      document.getElementById('btnSolveIk').click();
+    });
+
+    // Web Bluetooth Connection
+    document.getElementById('btnConnectBle').addEventListener('click', async () => {
+      if (!navigator.bluetooth) {
+        ikStatusBadge.textContent = 'WebBLE Unsupported in Browser';
+        return;
+      }
+      try {
+        bleDevice = await navigator.bluetooth.requestDevice({
+          filters: [{ namePrefix: 'MECHATRONICS' }],
+          optionalServices: [BLE_SERVICE_UUID]
+        });
+        const server = await bleDevice.gatt.connect();
+        const service = await server.getPrimaryService(BLE_SERVICE_UUID);
+        bleRxChar = await service.getCharacteristic(BLE_RX_UUID);
+
+        document.getElementById('bleDot').className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block';
+        document.getElementById('bleStatusText').textContent = 'CONNECTED';
+        document.getElementById('btnConnectBle').textContent = 'SYNCED';
+      } catch (err) {
+        console.warn('BLE Connection cancelled or failed:', err);
+      }
+    });
+
+    window.addEventListener('resize', () => updateFromSliders(false));
+    window.addEventListener('load', () => updateFromSliders(false));
+  </script>
+</body>
+</html>
