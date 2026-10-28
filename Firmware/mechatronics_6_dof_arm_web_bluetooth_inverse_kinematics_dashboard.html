@@ -333,33 +333,27 @@
       </div>
 
       <!-- RIGHT COLUMN: LIVE VIEWS, STAYS IN VIEW WHILE YOU SCROLL (5 COLUMNS ON LG) -->
-      <div class="lg:col-span-5 flex flex-col gap-4 lg:sticky lg:top-4 lg:self-start">
+      <div class="lg:col-span-5 flex flex-col gap-3 lg:sticky lg:top-4 lg:self-start lg:h-[calc(100vh_-_2rem)]">
 
-        <!-- LIVE SIDE-PROFILE KINEMATIC CANVAS -->
-        <div class="card-panel p-4 flex flex-col">
-          <div class="flex items-center justify-between mb-2">
-            <span class="text-xs font-bold uppercase tracking-wider text-slate-300">Live Side-Profile Linkage View (R–Z Plane)</span>
-            <span id="txPreview" class="mono text-[11px] text-emerald-400 bg-slate-900 px-2 py-0.5 rounded border border-slate-800">Ready</span>
-          </div>
-          <div class="relative w-full h-[184px] bg-slate-950 rounded-xl border border-slate-800 overflow-hidden">
-            <canvas id="armCanvas" class="w-full h-full block"></canvas>
+        <!-- LIVE SIDE-PROFILE KINEMATIC CANVAS (title is overlaid so the canvas gets the whole card) -->
+        <div class="card-panel relative overflow-hidden bg-slate-950 flex-[5] min-h-[200px]">
+          <canvas id="armCanvas" class="absolute inset-0 w-full h-full block"></canvas>
+          <div class="absolute bottom-1 left-2 flex items-center gap-2 pointer-events-none">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Side view &middot; R&ndash;Z</span>
+            <span id="txPreview" class="mono text-[10px] text-emerald-400">Ready</span>
           </div>
         </div>
 
         <!-- LIVE TOP VIEW: RAIL SLIDE + BASE ROTATION (X-Y PLANE) -->
-        <div class="card-panel p-4 flex flex-col">
-          <div class="flex items-center justify-between mb-2">
-            <span class="text-xs font-bold uppercase tracking-wider text-slate-300">Live Top View (Rail Slide + Base Rotation, X&ndash;Y Plane)</span>
-            <span id="topInfo" class="mono text-[11px] text-sky-300 bg-slate-900 px-2 py-0.5 rounded border border-slate-800">--</span>
-          </div>
-          <div class="relative w-full h-44 bg-slate-950 rounded-xl border border-slate-800 overflow-hidden">
-            <canvas id="topCanvas" class="w-full h-full block"></canvas>
-          </div>
+        <div class="card-panel relative overflow-hidden bg-slate-950 flex-[4] min-h-[190px]">
+          <canvas id="topCanvas" class="absolute inset-0 w-full h-full block"></canvas>
+          <span class="absolute top-2 left-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 pointer-events-none">Top view &middot; X&ndash;Y</span>
+          <span id="topInfo" class="absolute top-1.5 right-2 mono text-[11px] text-sky-300 bg-slate-900/80 px-2 py-0.5 rounded border border-slate-800 pointer-events-none">--</span>
         </div>
 
         <!-- TERMINAL TELEMETRY LOG (pinned with the views) -->
-    <section class="card-panel overflow-hidden">
-      <div class="px-4 py-2.5 border-b border-slate-800 flex justify-between items-center bg-slate-900/80">
+    <section class="card-panel overflow-hidden flex-none">
+      <div class="px-3 py-1.5 border-b border-slate-800 flex justify-between items-center bg-slate-900/80">
         <div class="flex items-center gap-2">
           <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
           <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
@@ -368,7 +362,7 @@
         </div>
         <button id="btnClearLog" type="button" class="text-xs text-slate-400 hover:text-white mono transition">Clear Log</button>
       </div>
-      <div id="terminalLog" class="p-3 h-36 overflow-y-auto mono text-xs space-y-1 text-slate-400 bg-slate-950">
+      <div id="terminalLog" class="px-3 py-2 h-24 overflow-y-auto mono text-xs space-y-1 text-slate-400 bg-slate-950">
         <div>[SYSTEM] MECHATRONICS 6-DOF ARM Control Hub initialized.</div>
       </div>
     </section>
@@ -652,7 +646,7 @@
       ctx.clearRect(0, 0, W, H);
 
       // fit from 150 mm behind the base column (arm leaning back) to the full forward reach
-      const scale = Math.min((W - 24) / 493.0, (H - 28) / 330.0);
+      const scale = Math.min((W - 24) / 493.0, (H - 28) / 430.0);   // 430 mm = highest reachable point
       const originX = 12 + 150.0 * scale;
       const originY = H - 20;   // just enough room under the ground line
 
@@ -720,12 +714,12 @@
         ctx.fill();
       });
 
-      // ---- angle displays: each angle is measured from the extension of the previous link ----
+      // ---- angle displays: every angle is measured from the horizontal +R axis ----
       ctx.font = 'bold 11px ui-monospace, monospace';
       ctx.textBaseline = 'middle';
       const fmt = v => (v >= 0 ? '+' : '') + v.toFixed(1) + '\u00b0';
-      // a0 = direction of the previous link (screen angle), a1 = direction of the next link.
-      // Draws a dashed extension of the previous link, an arc between the two, and a value tag.
+      // a0 = reference direction (screen angle), a1 = direction of the link.
+      // Draws a dashed reference line, an arc between the two, and a value tag.
       function relAngle(cx, cy, a0, a1, color, text) {
         const ext = 56;
         ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.setLineDash([5, 4]);
@@ -743,26 +737,24 @@
       }
       const [shx, shy] = toScreen(pShoulder[0], pShoulder[1]);
       const [elx, ely] = toScreen(pElbow[0], pElbow[1]);
-      const [wrx, wry] = toScreen(pWristBolt[0], pWristBolt[1]);
-      const relShoulder = 90 - fk.t1_deg;          // link 1 vs the vertical base column
-      const relElbow    = fk.t1_deg + fk.t2_deg;   // link 2 vs the extension of link 1
-      const relWrist    = -fk.t2_deg;              // wrist link (kept horizontal) vs the extension of link 2
-      relAngle(shx, shy, -Math.PI / 2, -t1, '#fca5a5', fmt(relShoulder));
-      relAngle(elx, ely, -t1, t2, '#67e8f9', fmt(relElbow));
-      relAngle(wrx, wry, t2, 0, '#86efac', fmt(relWrist));
+      // Counter-clockwise (toward +Z) is positive. A link pointing down is negative.
+      const angLink1 = fk.t1_deg;     // link 1 vs +R
+      const angLink2 = -fk.t2_deg;    // link 2 vs +R
+      relAngle(shx, shy, 0, -t1, '#fca5a5', fmt(angLink1));
+      relAngle(elx, ely, 0, t2, '#67e8f9', fmt(angLink2));
 
       // joint readout, top-right corner (relative angles + gripper)
       const gRot = parseFloat(document.getElementById('slider-WRIST').value);
       const gJaw = parseFloat(document.getElementById('slider-JAW').value);
       const rows = [
-        ['BASE vs RAIL ', fk.base_deg, '#eab308'], ['ARM1 vs COLUMN ', relShoulder, '#fca5a5'],
-        ['ARM2 vs ARM1 ', relElbow, '#67e8f9'], ['LINK3 vs ARM2 ', relWrist, '#86efac'],
+        ['BASE vs RAIL ', fk.base_deg, '#eab308'], ['ARM1 vs +R ', angLink1, '#fca5a5'],
+        ['ARM2 vs +R ', angLink2, '#67e8f9'],
         ['WRIST ', gRot, '#c4b5fd'], ['JAW ', gJaw, '#c4b5fd']
       ];
       ctx.textAlign = 'right';
       rows.forEach(([name, v, col], i) => {
         ctx.fillStyle = col;
-        ctx.fillText(`${name}${i < 4 ? fmt(v) : v.toFixed(1) + '\u00b0'}`, W - 8, 14 + i * 15);
+        ctx.fillText(`${name}${i < 3 ? fmt(v) : v.toFixed(1) + '\u00b0'}`, W - 8, 14 + i * 15);
       });
       ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
     }
@@ -799,13 +791,14 @@
       const W = w, H = h, c = topCtx;
       c.clearRect(0, 0, W, H);
 
-      const padL = 26, padR = 22, padB = 30, padT = 12;
-      const scale = (W - padL - padR) / RAIL_MAX_MM;          // px per mm
-      const toS = (x, y) => [padL + x * scale, H - padB - y * scale];
+      const padL = 10, padR = 10, padB = 28, padT = 30;
+      const SWING_MM = 320;                                    // arm reach past either end of the rail
+      const scale = (W - padL - padR) / (RAIL_MAX_MM + 2 * SWING_MM);   // px per mm
+      const toS = (x, y) => [padL + (x + SWING_MM) * scale, H - padB - y * scale];
 
       // grid
       c.strokeStyle = '#1e293b'; c.lineWidth = 1;
-      for (let x = 0; x <= RAIL_MAX_MM; x += 100) {
+      for (let x = -300; x <= RAIL_MAX_MM + 300; x += 100) {
         const [sx] = toS(x, 0); c.beginPath(); c.moveTo(sx, padT); c.lineTo(sx, H - padB); c.stroke();
       }
       for (let y = 100; y * scale <= H - padB - padT; y += 100) {

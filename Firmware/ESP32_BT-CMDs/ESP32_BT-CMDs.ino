@@ -22,10 +22,7 @@
 
 namespace Config {
 
-constexpr int LED_PIN = 2;
-
-constexpr unsigned long BLINK_WAITING_MS   = 100;
-constexpr unsigned long BLINK_CONNECTED_MS = 400;
+constexpr int LED_PIN = 4;
 
 constexpr char DEVICE_NAME[] = "WILLY_WONKA";
 
@@ -447,27 +444,13 @@ void setup()
 
 void loop()
 {
-    // LED: fast blink while waiting; slower when connected.
-    const unsigned long interval =
+    // LED: On when Connected 
+    bool ledState =
         bleConnected
-            ? Config::BLINK_CONNECTED_MS
-            : Config::BLINK_WAITING_MS;
+            ? HIGH
+            : LOW ;
 
-    if (millis() - lastBlink >= interval) {
-
-        lastBlink = millis();
-
-        ledState = !ledState;
         digitalWrite(Config::LED_PIN, ledState);
-
-        if (ledState) {
-            if (bleConnected) {
-                Serial.println("[STATUS] BLE connected");
-            } else {
-               // Serial.println("[STATUS] Waiting for BLE connection...");
-            }
-        }
-    }
 
     // Receive commands typed into the Arduino Serial Monitor (USB)
     pollUSBSerial();
