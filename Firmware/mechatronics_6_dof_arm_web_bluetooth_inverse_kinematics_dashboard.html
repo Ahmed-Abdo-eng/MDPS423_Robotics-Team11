@@ -72,8 +72,30 @@
       </div>
     </header>
 
-    <!-- QUICK AUTOMATION PRESETS BAR -->
-    <section class="card-panel px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+
+    <!-- MAIN GRID: LEFT = 6-DOF SLIDERS | RIGHT = IK SOLVER & LIVE KINEMATIC CANVAS -->
+    <div class="card-panel px-5 py-3 mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-400">
+      <span><b class="text-white">Keyboard control:</b> hold a key to repeat, <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">Shift</kbd> = &times;5 step.</span>
+      <label class="flex items-center gap-2">Key step
+        <input id="keyStep" type="number" min="0.5" max="20" step="0.5" value="1" class="w-16 px-2 py-1 rounded-md bg-slate-900 border border-slate-700 mono text-xs text-white text-right focus:border-sky-500 outline-none">
+      </label>
+      <div class="flex items-center gap-2">
+        <span>Slider mode</span>
+        <div class="flex rounded-lg overflow-hidden border border-slate-700">
+          <button id="modeLive" type="button" class="px-3 py-1 text-[11px] font-bold uppercase tracking-wider transition bg-slate-900 text-slate-400 hover:text-white">Live</button>
+          <button id="modeApply" type="button" class="px-3 py-1 text-[11px] font-bold uppercase tracking-wider transition bg-sky-600 text-white">Apply only</button>
+        </div>
+      </div>
+      <span id="modeNote">Sliders only stage the value. Press Apply to send.</span>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+      <!-- 6-DOF ACTUATOR SLIDERS (7 COLUMNS ON LG) -->
+      <div class="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
+
+        <!-- QUICK AUTOMATION PRESETS BAR (scrolls with the motor controls) -->
+        <section class="sm:col-span-2 card-panel px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-2.5">
         <span class="w-2 h-2 rounded-full bg-sky-400"></span>
         <span class="text-xs font-bold uppercase tracking-wider text-slate-300">QUICK AUTOMATION PRESETS</span>
@@ -91,25 +113,20 @@
       </div>
     </section>
 
-    <!-- MAIN GRID: LEFT = 6-DOF SLIDERS | RIGHT = IK SOLVER & LIVE KINEMATIC CANVAS -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-
-      <!-- 6-DOF ACTUATOR SLIDERS (7 COLUMNS ON LG) -->
-      <div class="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
-
         <!-- 01 Rail Linear Motion (RAIL) -->
         <div class="card-panel p-5 flex flex-col justify-between">
           <div>
-            <div class="flex items-center justify-between mb-1">
+            <div class="flex items-center justify-between flex-wrap gap-2 mb-1">
               <div class="flex items-center gap-2.5">
                 <span class="w-7 h-7 rounded-full bg-slate-800 border border-slate-700 text-emerald-400 text-xs font-bold flex items-center justify-center">01</span>
                 <span class="font-bold text-sm text-white">Rail Linear Motion</span>
               </div>
-              <div class="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 mono text-xs font-bold text-emerald-400">
-                <span id="val-RAIL">30.0</span> <span class="text-slate-400 font-normal">cm</span>
+              <div class="flex items-center gap-1.5">
+                <input id="num-RAIL" type="number" min="0" max="100" step="0.5" value="30.0" class="w-[4.5rem] px-2 py-1 rounded-md bg-slate-900 border border-slate-700 mono text-xs font-bold text-emerald-400 text-right focus:border-sky-500 outline-none">
+                <span class="text-slate-400 mono text-xs">cm</span>
               </div>
             </div>
-            <p class="text-xs text-slate-400 mb-4">Command: <code class="text-emerald-400 mono">RAIL:[0-100]</code></p>
+            <p class="text-xs text-slate-400 mb-4">Command: <code class="text-emerald-400 mono">RAIL:[0-100]</code> &middot; Keys <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">Q</kbd> &minus; / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">A</kbd> +</p>
           </div>
           <div>
             <input id="slider-RAIL" type="range" min="0" max="100" step="0.5" value="30">
@@ -118,22 +135,24 @@
               <span>50 CM</span>
               <span>100 CM</span>
             </div>
+            <button id="apply-RAIL" type="button" class="mt-3 w-full py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white font-bold text-sm uppercase tracking-wider transition">Apply</button>
           </div>
         </div>
 
         <!-- 02 Base Rotation (BASE) -->
         <div class="card-panel p-5 flex flex-col justify-between">
           <div>
-            <div class="flex items-center justify-between mb-1">
+            <div class="flex items-center justify-between flex-wrap gap-2 mb-1">
               <div class="flex items-center gap-2.5">
                 <span class="w-7 h-7 rounded-full bg-slate-800 border border-slate-700 text-amber-400 text-xs font-bold flex items-center justify-center">02</span>
                 <span class="font-bold text-sm text-white">Base Rotation</span>
               </div>
-              <div class="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 mono text-xs font-bold text-amber-400">
-                <span id="val-BASE">90.0</span> <span class="text-slate-400 font-normal">&deg;</span>
+              <div class="flex items-center gap-1.5">
+                <input id="num-BASE" type="number" min="0" max="180" step="0.5" value="90.0" class="w-[4.5rem] px-2 py-1 rounded-md bg-slate-900 border border-slate-700 mono text-xs font-bold text-amber-400 text-right focus:border-sky-500 outline-none">
+                <span class="text-slate-400 mono text-xs">&deg;</span>
               </div>
             </div>
-            <p class="text-xs text-slate-400 mb-4">Command: <code class="text-amber-400 mono">BASE:[0-180]</code></p>
+            <p class="text-xs text-slate-400 mb-4">Command: <code class="text-amber-400 mono">BASE:[0-180]</code> &middot; Keys <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">W</kbd> &minus; / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">S</kbd> +</p>
           </div>
           <div>
             <input id="slider-BASE" type="range" min="0" max="180" step="0.5" value="90" class="slider-purple">
@@ -142,22 +161,24 @@
               <span>90&deg;</span>
               <span>180&deg;</span>
             </div>
+            <button id="apply-BASE" type="button" class="mt-3 w-full py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white font-bold text-sm uppercase tracking-wider transition">Apply</button>
           </div>
         </div>
 
         <!-- 03 Arm Joint 1 Shoulder (ARM1) -->
         <div class="card-panel p-5 flex flex-col justify-between">
           <div>
-            <div class="flex items-center justify-between mb-1">
+            <div class="flex items-center justify-between flex-wrap gap-2 mb-1">
               <div class="flex items-center gap-2.5">
                 <span class="w-7 h-7 rounded-full bg-slate-800 border border-slate-700 text-amber-400 text-xs font-bold flex items-center justify-center">03</span>
                 <span class="font-bold text-sm text-white">Arm Joint 1 (Shoulder)</span>
               </div>
-              <div class="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 mono text-xs font-bold text-amber-400">
-                <span id="val-ARM1">62.3</span> <span class="text-slate-400 font-normal">&deg;</span>
+              <div class="flex items-center gap-1.5">
+                <input id="num-ARM1" type="number" min="15" max="135" step="0.5" value="62.3" class="w-[4.5rem] px-2 py-1 rounded-md bg-slate-900 border border-slate-700 mono text-xs font-bold text-amber-400 text-right focus:border-sky-500 outline-none">
+                <span class="text-slate-400 mono text-xs">&deg;</span>
               </div>
             </div>
-            <p class="text-xs text-slate-400 mb-4">Command: <code class="text-amber-400 mono">ARM1:[15-135]</code></p>
+            <p class="text-xs text-slate-400 mb-4">Command: <code class="text-amber-400 mono">ARM1:[15-135]</code> &middot; Keys <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">E</kbd> &minus; / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">D</kbd> +</p>
           </div>
           <div>
             <input id="slider-ARM1" type="range" min="15" max="135" step="0.5" value="62.3" class="slider-purple">
@@ -166,22 +187,24 @@
               <span>90&deg;</span>
               <span>135&deg;</span>
             </div>
+            <button id="apply-ARM1" type="button" class="mt-3 w-full py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white font-bold text-sm uppercase tracking-wider transition">Apply</button>
           </div>
         </div>
 
         <!-- 04 Arm Joint 2 Elbow (ARM2) -->
         <div class="card-panel p-5 flex flex-col justify-between">
           <div>
-            <div class="flex items-center justify-between mb-1">
+            <div class="flex items-center justify-between flex-wrap gap-2 mb-1">
               <div class="flex items-center gap-2.5">
                 <span class="w-7 h-7 rounded-full bg-slate-800 border border-slate-700 text-sky-400 text-xs font-bold flex items-center justify-center">04</span>
                 <span class="font-bold text-sm text-white">Arm Joint 2 (Elbow)</span>
               </div>
-              <div class="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 mono text-xs font-bold text-sky-400">
-                <span id="val-ARM2">133.6</span> <span class="text-slate-400 font-normal">&deg;</span>
+              <div class="flex items-center gap-1.5">
+                <input id="num-ARM2" type="number" min="45" max="155" step="0.5" value="133.6" class="w-[4.5rem] px-2 py-1 rounded-md bg-slate-900 border border-slate-700 mono text-xs font-bold text-sky-400 text-right focus:border-sky-500 outline-none">
+                <span class="text-slate-400 mono text-xs">&deg;</span>
               </div>
             </div>
-            <p class="text-xs text-slate-400 mb-4">Command: <code class="text-sky-400 mono">ARM2:[45-155]</code></p>
+            <p class="text-xs text-slate-400 mb-4">Command: <code class="text-sky-400 mono">ARM2:[45-155]</code> &middot; Keys <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">R</kbd> &minus; / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">F</kbd> +</p>
           </div>
           <div>
             <input id="slider-ARM2" type="range" min="45" max="155" step="0.5" value="133.6" class="slider-purple">
@@ -190,64 +213,67 @@
               <span>90&deg;</span>
               <span>155&deg;</span>
             </div>
+            <button id="apply-ARM2" type="button" class="mt-3 w-full py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white font-bold text-sm uppercase tracking-wider transition">Apply</button>
           </div>
         </div>
 
-        <!-- 05 Gripper Rotation Wrist (G_ROT) -->
+        <!-- 05 Gripper Rotation Wrist (WRIST) -->
         <div class="card-panel p-5 flex flex-col justify-between">
           <div>
-            <div class="flex items-center justify-between mb-1">
+            <div class="flex items-center justify-between flex-wrap gap-2 mb-1">
               <div class="flex items-center gap-2.5">
                 <span class="w-7 h-7 rounded-full bg-slate-800 border border-slate-700 text-violet-400 text-xs font-bold flex items-center justify-center">05</span>
                 <span class="font-bold text-sm text-white">Gripper Rotation (Wrist)</span>
               </div>
-              <div class="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 mono text-xs font-bold text-violet-400">
-                <span id="val-G_ROT">90.0</span> <span class="text-slate-400 font-normal">&deg;</span>
+              <div class="flex items-center gap-1.5">
+                <input id="num-WRIST" type="number" min="0" max="180" step="1" value="90.0" class="w-[4.5rem] px-2 py-1 rounded-md bg-slate-900 border border-slate-700 mono text-xs font-bold text-violet-400 text-right focus:border-sky-500 outline-none">
+                <span class="text-slate-400 mono text-xs">&deg;</span>
               </div>
             </div>
-            <p class="text-xs text-slate-400 mb-4">Command: <code class="text-violet-400 mono">G_ROT:[0-180]</code></p>
+            <p class="text-xs text-slate-400 mb-4">Command: <code class="text-violet-400 mono">WRIST:[0-180]</code> &middot; Keys <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">T</kbd> &minus; / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">G</kbd> +</p>
           </div>
           <div>
-            <input id="slider-G_ROT" type="range" min="0" max="180" step="1" value="90">
+            <input id="slider-WRIST" type="range" min="0" max="180" step="1" value="90">
             <div class="flex justify-between text-[10px] mono text-slate-400 mt-2">
               <span>0&deg;</span>
               <span>90&deg;</span>
               <span>180&deg;</span>
             </div>
+            <button id="apply-WRIST" type="button" class="mt-3 w-full py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white font-bold text-sm uppercase tracking-wider transition">Apply</button>
           </div>
         </div>
 
-        <!-- 06 Gripper Jaw (G_JAW) -->
+        <!-- 06 Gripper Jaw (JAW) -->
         <div class="card-panel p-5 flex flex-col justify-between">
           <div>
-            <div class="flex items-center justify-between mb-1">
+            <div class="flex items-center justify-between flex-wrap gap-2 mb-1">
               <div class="flex items-center gap-2.5">
                 <span class="w-7 h-7 rounded-full bg-slate-800 border border-slate-700 text-violet-400 text-xs font-bold flex items-center justify-center">06</span>
                 <span class="font-bold text-sm text-white">Gripper Jaw (Open/Close)</span>
               </div>
-              <div class="px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 mono text-xs font-bold text-violet-400">
-                <span id="val-G_JAW">140.0</span> <span class="text-slate-400 font-normal">&deg;</span>
+              <div class="flex items-center gap-1.5">
+                <input id="num-JAW" type="number" min="0" max="180" step="1" value="140.0" class="w-[4.5rem] px-2 py-1 rounded-md bg-slate-900 border border-slate-700 mono text-xs font-bold text-violet-400 text-right focus:border-sky-500 outline-none">
+                <span class="text-slate-400 mono text-xs">&deg;</span>
               </div>
             </div>
-            <p class="text-xs text-slate-400 mb-4">Command: <code class="text-violet-400 mono">G_JAW:[0-180]</code></p>
+            <p class="text-xs text-slate-400 mb-4">Command: <code class="text-violet-400 mono">JAW:[0-180]</code> &middot; Keys <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">Y</kbd> &minus; / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">H</kbd> +</p>
           </div>
           <div>
-            <input id="slider-G_JAW" type="range" min="0" max="180" step="1" value="140">
+            <input id="slider-JAW" type="range" min="0" max="180" step="1" value="140">
             <div class="flex justify-between text-[10px] mono text-slate-400 mt-2">
               <span>0&deg; (Open)</span>
               <span>90&deg;</span>
               <span>180&deg; (Grip)</span>
             </div>
+            <button id="apply-JAW" type="button" class="mt-3 w-full py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white font-bold text-sm uppercase tracking-wider transition">Apply</button>
           </div>
         </div>
 
-      </div>
-
-      <!-- RIGHT COLUMN: 3D CARTESIAN IK SOLVER & LIVE VISUALIZER (5 COLUMNS ON LG) -->
-      <div class="lg:col-span-5 flex flex-col gap-4">
+        <!-- APPLY ALL (under the motor controls) -->
+        <button id="applyAllBtn" type="button" class="sm:col-span-2 w-full py-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold text-base uppercase tracking-widest transition shadow-lg">Apply All</button>
 
         <!-- CARTESIAN (X, Y, Z) INVERSE KINEMATICS SOLVER -->
-        <div class="card-panel p-5 space-y-4">
+        <div class="card-panel p-5 space-y-4 sm:col-span-2">
           <div class="flex items-center justify-between border-b border-slate-800 pb-3">
             <div>
               <h2 class="text-sm font-bold uppercase tracking-wider text-sky-400">3D Cartesian IK Solver (X, Y, Z)</h2>
@@ -304,22 +330,34 @@
           </div>
         </div>
 
+      </div>
+
+      <!-- RIGHT COLUMN: LIVE VIEWS, STAYS IN VIEW WHILE YOU SCROLL (5 COLUMNS ON LG) -->
+      <div class="lg:col-span-5 flex flex-col gap-4 lg:sticky lg:top-4 lg:self-start">
+
         <!-- LIVE SIDE-PROFILE KINEMATIC CANVAS -->
-        <div class="card-panel p-4 flex-1 flex flex-col">
+        <div class="card-panel p-4 flex flex-col">
           <div class="flex items-center justify-between mb-2">
             <span class="text-xs font-bold uppercase tracking-wider text-slate-300">Live Side-Profile Linkage View (R–Z Plane)</span>
             <span id="txPreview" class="mono text-[11px] text-emerald-400 bg-slate-900 px-2 py-0.5 rounded border border-slate-800">Ready</span>
           </div>
-          <div class="relative w-full h-60 bg-slate-950 rounded-xl border border-slate-800 overflow-hidden">
+          <div class="relative w-full h-[184px] bg-slate-950 rounded-xl border border-slate-800 overflow-hidden">
             <canvas id="armCanvas" class="w-full h-full block"></canvas>
           </div>
         </div>
 
-      </div>
+        <!-- LIVE TOP VIEW: RAIL SLIDE + BASE ROTATION (X-Y PLANE) -->
+        <div class="card-panel p-4 flex flex-col">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-300">Live Top View (Rail Slide + Base Rotation, X&ndash;Y Plane)</span>
+            <span id="topInfo" class="mono text-[11px] text-sky-300 bg-slate-900 px-2 py-0.5 rounded border border-slate-800">--</span>
+          </div>
+          <div class="relative w-full h-44 bg-slate-950 rounded-xl border border-slate-800 overflow-hidden">
+            <canvas id="topCanvas" class="w-full h-full block"></canvas>
+          </div>
+        </div>
 
-    </div>
-
-    <!-- TERMINAL TELEMETRY LOG -->
+        <!-- TERMINAL TELEMETRY LOG (pinned with the views) -->
     <section class="card-panel overflow-hidden">
       <div class="px-4 py-2.5 border-b border-slate-800 flex justify-between items-center bg-slate-900/80">
         <div class="flex items-center gap-2">
@@ -330,10 +368,15 @@
         </div>
         <button id="btnClearLog" type="button" class="text-xs text-slate-400 hover:text-white mono transition">Clear Log</button>
       </div>
-      <div id="terminalLog" class="p-3 h-32 overflow-y-auto mono text-xs space-y-1 text-slate-400 bg-slate-950">
+      <div id="terminalLog" class="p-3 h-36 overflow-y-auto mono text-xs space-y-1 text-slate-400 bg-slate-950">
         <div>[SYSTEM] MECHATRONICS 6-DOF ARM Control Hub initialized.</div>
       </div>
     </section>
+
+      </div>
+
+    </div>
+
 
   </div>
 
@@ -348,7 +391,8 @@
     const L_WRIST_MM  = 35.35;
     const L_DROP_MM   = 147.69;
 
-    const KEYS = ['RAIL', 'BASE', 'ARM1', 'ARM2', 'G_ROT', 'G_JAW'];
+    const KEYS = ['RAIL', 'BASE', 'ARM1', 'ARM2', 'WRIST', 'JAW'];
+    let sliderLive = false;
 
     // Web Bluetooth GATT UUIDs (Exact matching Nordic UART Service from user ESP32)
     const BLE_SERVICE = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
@@ -482,9 +526,20 @@
       }
     }
 
-    async function applySingleJoint(key) {
+    // Throttled live send (about 25 per second per motor, always ending on the final value)
+    const lastSend = {}, pendingSend = {};
+    async function sendJointNow(key) {
       const val = parseFloat(document.getElementById(`slider-${key}`).value);
       await sendDataToESP32(`${key}:${val}`);
+    }
+    function applySingleJoint(key) {
+      const now = Date.now();
+      clearTimeout(pendingSend[key]);
+      if (now - (lastSend[key] || 0) >= 40) {
+        lastSend[key] = now;
+        return sendJointNow(key);
+      }
+      pendingSend[key] = setTimeout(() => { lastSend[key] = Date.now(); sendJointNow(key); }, 40);
     }
 
     async function applyAllJoints() {
@@ -498,12 +553,23 @@
     // =========================================================================
     // 3. KINEMATICS & VISUALIZATION
     // =========================================================================
+    // Servo direction vs the drawing. Set a flag to true when that servo turns the
+    // opposite way on the real robot. Mirrors about 90 deg, so 90 stays the neutral pose.
+    //   link 1 angle from horizontal:  normal = ARM1 slider,      reversed = 180 - ARM1 slider
+    //   link 2 angle from horizontal:  normal = ARM2 slider - 90, reversed = 90 - ARM2 slider
+    const ARM1_REVERSED = true;
+    const ARM2_REVERSED = true;
+    const arm1ServoToDeg = sv => ARM1_REVERSED ? 180.0 - sv : sv;
+    const arm1DegToServo = d  => ARM1_REVERSED ? 180.0 - d  : d;
+    const arm2ServoToDeg = sv => ARM2_REVERSED ? 90.0 - sv  : sv - 90.0;
+    const arm2DegToServo = d  => ARM2_REVERSED ? 90.0 - d   : d + 90.0;
+
     function computeFK() {
       const rail_mm = parseFloat(document.getElementById('slider-RAIL').value) * 10.0;
       const base_deg = parseFloat(document.getElementById('slider-BASE').value);
-      const t1_deg = parseFloat(document.getElementById('slider-ARM1').value);
+      const t1_deg = arm1ServoToDeg(parseFloat(document.getElementById('slider-ARM1').value));
       const elbow_slider_deg = parseFloat(document.getElementById('slider-ARM2').value);
-      const t2_deg = elbow_slider_deg - 90.0;
+      const t2_deg = arm2ServoToDeg(elbow_slider_deg);
 
       const t_base = base_deg * Math.PI / 180.0;
       const t1 = t1_deg * Math.PI / 180.0;
@@ -558,8 +624,11 @@
       const t2_deg = t2_rad * 180.0 / Math.PI;
       const internal_deg = 180.0 - (t1_deg + t2_deg);
 
-      if (t1_deg < 15.0 || t1_deg > 135.0) return { ok: false, msg: `Shoulder Limit (${t1_deg.toFixed(0)}°)` };
-      if (t2_deg < -45.0 || t2_deg > 65.0) return { ok: false, msg: `Elbow Limit (${t2_deg.toFixed(0)}°)` };
+      const servo1 = arm1DegToServo(t1_deg);
+      const servo2 = arm2DegToServo(t2_deg);
+      const sl1 = document.getElementById('slider-ARM1'), sl2 = document.getElementById('slider-ARM2');
+      if (servo1 < parseFloat(sl1.min) || servo1 > parseFloat(sl1.max)) return { ok: false, msg: `Shoulder Limit (${servo1.toFixed(0)}°)` };
+      if (servo2 < parseFloat(sl2.min) || servo2 > parseFloat(sl2.max)) return { ok: false, msg: `Elbow Limit (${servo2.toFixed(0)}°)` };
       if (internal_deg < 35.0 || internal_deg > 170.0) return { ok: false, msg: 'Singularity Guard' };
 
       return {
@@ -567,8 +636,8 @@
         msg: 'REACHABLE',
         rail_cm: x_rail / 10.0,
         base_deg: base_deg,
-        t1_deg: t1_deg,
-        elbow_slider_deg: 90.0 + t2_deg
+        t1_deg: servo1,                 // ARM1 slider value
+        elbow_slider_deg: servo2        // ARM2 slider value
       };
     }
 
@@ -582,9 +651,10 @@
       const H = armCanvas.height;
       ctx.clearRect(0, 0, W, H);
 
-      const originX = 65;
-      const originY = H - 45;
-      const scale = Math.min((W - 110) / 380.0, (H - 60) / 310.0);
+      // fit from 150 mm behind the base column (arm leaning back) to the full forward reach
+      const scale = Math.min((W - 24) / 493.0, (H - 28) / 330.0);
+      const originX = 12 + 150.0 * scale;
+      const originY = H - 20;   // just enough room under the ground line
 
       function toScreen(r, z) {
         return [originX + r * scale, originY - z * scale];
@@ -649,13 +719,143 @@
         ctx.arc(px, py, 4.5, 0, Math.PI * 2);
         ctx.fill();
       });
+
+      // ---- angle displays: each angle is measured from the extension of the previous link ----
+      ctx.font = 'bold 11px ui-monospace, monospace';
+      ctx.textBaseline = 'middle';
+      const fmt = v => (v >= 0 ? '+' : '') + v.toFixed(1) + '\u00b0';
+      // a0 = direction of the previous link (screen angle), a1 = direction of the next link.
+      // Draws a dashed extension of the previous link, an arc between the two, and a value tag.
+      function relAngle(cx, cy, a0, a1, color, text) {
+        const ext = 56;
+        ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + ext * Math.cos(a0), cy + ext * Math.sin(a0)); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(cx, cy, 24, a0, a1, a1 < a0); ctx.stroke();
+        const mid = (a0 + a1) / 2;
+        const lx = cx + 46 * Math.cos(mid), ly = cy + 46 * Math.sin(mid);
+        const tw = ctx.measureText(text).width + 8;
+        ctx.fillStyle = 'rgba(2,6,23,0.85)';
+        ctx.fillRect(lx - tw / 2, ly - 8, tw, 16);
+        ctx.fillStyle = color; ctx.textAlign = 'center';
+        ctx.fillText(text, lx, ly);
+      }
+      const [shx, shy] = toScreen(pShoulder[0], pShoulder[1]);
+      const [elx, ely] = toScreen(pElbow[0], pElbow[1]);
+      const [wrx, wry] = toScreen(pWristBolt[0], pWristBolt[1]);
+      const relShoulder = 90 - fk.t1_deg;          // link 1 vs the vertical base column
+      const relElbow    = fk.t1_deg + fk.t2_deg;   // link 2 vs the extension of link 1
+      const relWrist    = -fk.t2_deg;              // wrist link (kept horizontal) vs the extension of link 2
+      relAngle(shx, shy, -Math.PI / 2, -t1, '#fca5a5', fmt(relShoulder));
+      relAngle(elx, ely, -t1, t2, '#67e8f9', fmt(relElbow));
+      relAngle(wrx, wry, t2, 0, '#86efac', fmt(relWrist));
+
+      // joint readout, top-right corner (relative angles + gripper)
+      const gRot = parseFloat(document.getElementById('slider-WRIST').value);
+      const gJaw = parseFloat(document.getElementById('slider-JAW').value);
+      const rows = [
+        ['BASE vs RAIL ', fk.base_deg, '#eab308'], ['ARM1 vs COLUMN ', relShoulder, '#fca5a5'],
+        ['ARM2 vs ARM1 ', relElbow, '#67e8f9'], ['LINK3 vs ARM2 ', relWrist, '#86efac'],
+        ['WRIST ', gRot, '#c4b5fd'], ['JAW ', gJaw, '#c4b5fd']
+      ];
+      ctx.textAlign = 'right';
+      rows.forEach(([name, v, col], i) => {
+        ctx.fillStyle = col;
+        ctx.fillText(`${name}${i < 4 ? fmt(v) : v.toFixed(1) + '\u00b0'}`, W - 8, 14 + i * 15);
+      });
+      ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+    }
+
+    // -------- Top view: carriage slides on the rail, arm swings with the base angle --------
+    const topCanvas = document.getElementById('topCanvas');
+    const topCtx = topCanvas.getContext('2d');
+    const topInfo = document.getElementById('topInfo');
+    const topAnim = { rail: null, base: null, R: null };
+    let topTarget = null, topRaf = null;
+
+    function drawTopCanvas(fk) {
+      topTarget = { rail: fk.rail_mm, base: fk.base_deg, R: fk.R };
+      if (topAnim.rail === null) Object.assign(topAnim, topTarget);
+      if (!topRaf) topRaf = requestAnimationFrame(stepTop);
+    }
+
+    function stepTop() {
+      topRaf = null;
+      let moving = false;
+      for (const key of ['rail', 'base', 'R']) {
+        const d = topTarget[key] - topAnim[key];
+        if (Math.abs(d) > 0.05) { topAnim[key] += d * 0.25; moving = true; }
+        else topAnim[key] = topTarget[key];
+      }
+      renderTop();
+      if (moving) topRaf = requestAnimationFrame(stepTop);
+    }
+
+    function renderTop() {
+      const rect = topCanvas.parentElement.getBoundingClientRect();
+      const w = Math.floor(rect.width), h = Math.floor(rect.height);
+      if (topCanvas.width !== w || topCanvas.height !== h) { topCanvas.width = w; topCanvas.height = h; }
+      const W = w, H = h, c = topCtx;
+      c.clearRect(0, 0, W, H);
+
+      const padL = 26, padR = 22, padB = 30, padT = 12;
+      const scale = (W - padL - padR) / RAIL_MAX_MM;          // px per mm
+      const toS = (x, y) => [padL + x * scale, H - padB - y * scale];
+
+      // grid
+      c.strokeStyle = '#1e293b'; c.lineWidth = 1;
+      for (let x = 0; x <= RAIL_MAX_MM; x += 100) {
+        const [sx] = toS(x, 0); c.beginPath(); c.moveTo(sx, padT); c.lineTo(sx, H - padB); c.stroke();
+      }
+      for (let y = 100; y * scale <= H - padB - padT; y += 100) {
+        const [, sy] = toS(0, y); c.beginPath(); c.moveTo(padL, sy); c.lineTo(W - padR, sy); c.stroke();
+      }
+
+      // rail with ticks and cm labels
+      const [r0x, r0y] = toS(0, 0), [r1x] = toS(RAIL_MAX_MM, 0);
+      c.strokeStyle = '#475569'; c.lineWidth = 6; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(r0x, r0y); c.lineTo(r1x, r0y); c.stroke();
+      c.fillStyle = '#94a3b8'; c.font = '10px ui-monospace, monospace'; c.textAlign = 'center';
+      for (let x = 0; x <= RAIL_MAX_MM; x += 250) {
+        const [sx, sy] = toS(x, 0); c.fillText((x / 10) + ' cm', sx, sy + 20);
+      }
+
+      // carriage and arm
+      const cx = topAnim.rail, bRad = topAnim.base * Math.PI / 180, R = topAnim.R;
+      const [px, py] = toS(cx, 0);
+      const [tx, ty] = toS(cx + R * Math.cos(bRad), R * Math.sin(bRad));
+
+      // 90 degree reference line and base-angle arc
+      c.strokeStyle = '#eab308'; c.lineWidth = 1.5; c.setLineDash([5, 4]);
+      c.beginPath(); c.moveTo(px, py); c.lineTo(px + 64, py); c.stroke(); c.setLineDash([]);
+      c.strokeStyle = '#eab308'; c.lineWidth = 1.5;
+      c.beginPath(); c.arc(px, py, 26, -bRad, 0); c.stroke();
+      c.font = 'bold 11px ui-monospace, monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      const lx = px + 46 * Math.cos(bRad / 2), ly = py - 46 * Math.sin(bRad / 2);
+      const bt = `${topAnim.base.toFixed(1)}\u00b0`, bw = c.measureText(bt).width + 8;
+      c.fillStyle = 'rgba(2,6,23,0.85)'; c.fillRect(lx - bw / 2, ly - 8, bw, 16);
+      c.fillStyle = '#eab308'; c.fillText(bt, lx, ly);
+      c.textBaseline = 'alphabetic';
+
+      c.strokeStyle = '#ef4444'; c.lineWidth = 5;
+      c.beginPath(); c.moveTo(px, py); c.lineTo(tx, ty); c.stroke();
+
+      c.fillStyle = '#eab308';
+      c.beginPath(); c.roundRect ? c.roundRect(px - 15, py - 8, 30, 16, 4) : c.rect(px - 15, py - 8, 30, 16); c.fill();
+      c.fillStyle = '#ffffff';
+      c.beginPath(); c.arc(px, py, 4.5, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#4ade80';
+      c.beginPath(); c.arc(tx, ty, 5, 0, Math.PI * 2); c.fill();
+
+      topInfo.textContent = `RAIL ${(cx / 10).toFixed(1)} cm | BASE ${topAnim.base.toFixed(1)}\u00b0`;
     }
 
     function updateFromSliders(triggerBle = true, changedKey = null) {
       KEYS.forEach(k => {
         const sl = document.getElementById(`slider-${k}`);
-        const valSpan = document.getElementById(`val-${k}`);
-        valSpan.textContent = parseFloat(sl.value).toFixed(1);
+        const num = document.getElementById(`num-${k}`);
+        if (document.activeElement !== num) num.value = parseFloat(sl.value).toFixed(1);
       });
 
       const fk = computeFK();
@@ -669,6 +869,7 @@
       inputZ.value = Math.round(fk.Z);
 
       drawArmCanvas(fk);
+      drawTopCanvas(fk);
 
       if (triggerBle && changedKey) {
         applySingleJoint(changedKey);
@@ -676,7 +877,11 @@
     }
 
     KEYS.forEach(k => {
-      document.getElementById(`slider-${k}`).addEventListener('input', () => updateFromSliders(true, k));
+      document.getElementById(`slider-${k}`).addEventListener('input', () => {
+        const a = document.activeElement;
+        if (a && a.id && a.id.startsWith('num-')) a.blur();
+        updateFromSliders(sliderLive, k);
+      });
     });
 
     document.getElementById('btnSolveIk').addEventListener('click', async () => {
@@ -712,8 +917,8 @@
       document.getElementById('slider-BASE').value = 90;
       document.getElementById('slider-ARM1').value = 90;
       document.getElementById('slider-ARM2').value = 90;
-      document.getElementById('slider-G_ROT').value = 90;
-      document.getElementById('slider-G_JAW').value = 0;
+      document.getElementById('slider-WRIST').value = 90;
+      document.getElementById('slider-JAW').value = 0;
       updateFromSliders(false);
       await applyAllJoints();
     });
@@ -723,8 +928,8 @@
       document.getElementById('slider-BASE').value = 90;
       document.getElementById('slider-ARM1').value = 45;
       document.getElementById('slider-ARM2').value = 120;
-      document.getElementById('slider-G_ROT').value = 90;
-      document.getElementById('slider-G_JAW').value = 140;
+      document.getElementById('slider-WRIST').value = 90;
+      document.getElementById('slider-JAW').value = 140;
       updateFromSliders(false);
       await applyAllJoints();
     });
@@ -734,10 +939,95 @@
       document.getElementById('slider-BASE').value = 135;
       document.getElementById('slider-ARM1').value = 60;
       document.getElementById('slider-ARM2').value = 110;
-      document.getElementById('slider-G_ROT').value = 90;
-      document.getElementById('slider-G_JAW').value = 20;
+      document.getElementById('slider-WRIST').value = 90;
+      document.getElementById('slider-JAW').value = 20;
       updateFromSliders(false);
       await applyAllJoints();
+    });
+
+    // Slider mode: Live = send while dragging, Apply only = send when Apply is pressed.
+    // (Key binds always react immediately.)
+    function setSliderMode(live) {
+      sliderLive = live;
+      const on  = 'px-3 py-1 text-[11px] font-bold uppercase tracking-wider transition bg-sky-600 text-white';
+      const off = 'px-3 py-1 text-[11px] font-bold uppercase tracking-wider transition bg-slate-900 text-slate-400 hover:text-white';
+      document.getElementById('modeLive').className  = live ? on : off;
+      document.getElementById('modeApply').className = live ? off : on;
+      document.getElementById('modeNote').textContent = live
+        ? 'Sliders send while dragging. Apply also works.'
+        : 'Sliders only stage the value. Press Apply to send.';
+      logToTerminal(`[MODE] Sliders: ${live ? 'Live' : 'Apply only'}`, "text-amber-300");
+    }
+    document.getElementById('modeLive').addEventListener('click',  () => setSliderMode(true));
+    document.getElementById('modeApply').addEventListener('click', () => setSliderMode(false));
+
+    // Apply All: take any typed values, then send every motor.
+    document.getElementById('applyAllBtn').addEventListener('click', async () => {
+      KEYS.forEach(k => {
+        const sl  = document.getElementById(`slider-${k}`);
+        const num = document.getElementById(`num-${k}`);
+        const v = parseFloat(num.value);
+        if (!Number.isNaN(v)) {
+          sl.value = Math.min(parseFloat(sl.max), Math.max(parseFloat(sl.min), v));
+        }
+        clearTimeout(pendingSend[k]);
+      });
+      updateFromSliders(false);
+      logToTerminal("[APPLY ALL] Sending all motors...", "text-amber-300");
+      await applyAllJoints();
+    });
+
+    // =========================================================================
+    // 4. TYPED ANGLES + APPLY, AND KEY BINDS
+    // =========================================================================
+    async function applyTyped(k) {
+      const sl  = document.getElementById(`slider-${k}`);
+      const num = document.getElementById(`num-${k}`);
+      let v = parseFloat(num.value);
+      if (Number.isNaN(v)) {
+        logToTerminal(`[INPUT] ${k}: enter a number first.`, "text-rose-400");
+        return;
+      }
+      const lo = parseFloat(sl.min), hi = parseFloat(sl.max);
+      const clamped = Math.min(hi, Math.max(lo, v));
+      if (clamped !== v) logToTerminal(`[INPUT] ${k}: ${v} is outside ${lo}-${hi}, using ${clamped}.`, "text-amber-300");
+      sl.value = clamped;
+      num.blur();
+      updateFromSliders(false);
+      clearTimeout(pendingSend[k]);
+      lastSend[k] = Date.now();
+      await sendJointNow(k);
+    }
+
+    KEYS.forEach(k => {
+      document.getElementById(`apply-${k}`).addEventListener('click', () => applyTyped(k));
+      document.getElementById(`num-${k}`).addEventListener('keydown', e => {
+        if (e.key === 'Enter') { e.preventDefault(); applyTyped(k); }
+      });
+    });
+
+    const KEYMAP = {};
+    const KEY_PAIRS = {
+      RAIL:  ['q', 'a'], BASE:  ['w', 's'], ARM1: ['e', 'd'],
+      ARM2:  ['r', 'f'], WRIST: ['t', 'g'], JAW: ['y', 'h']
+    };
+    Object.entries(KEY_PAIRS).forEach(([k, [dn, up]]) => { KEYMAP[dn] = [k, -1]; KEYMAP[up] = [k, +1]; });
+
+    document.addEventListener('keydown', e => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target;
+      if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' ||
+               (t.tagName === 'INPUT' && t.type !== 'range' && t.type !== 'checkbox'))) return;
+      const hit = KEYMAP[e.key.toLowerCase()];
+      if (!hit) return;
+      e.preventDefault();
+      const [k, dir] = hit;
+      const sl = document.getElementById(`slider-${k}`);
+      const base = parseFloat(document.getElementById('keyStep').value) || 1;
+      const step = base * (e.shiftKey ? 5 : 1);
+      const next = Math.min(parseFloat(sl.max), Math.max(parseFloat(sl.min), parseFloat(sl.value) + dir * step));
+      sl.value = next;
+      updateFromSliders(true, k);
     });
 
     window.addEventListener('resize', () => updateFromSliders(false));

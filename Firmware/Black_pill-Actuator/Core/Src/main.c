@@ -141,7 +141,7 @@ int main(void)
 
   /* after MX_GPIO_Init / MX_DMA_Init / MX_I2C1_Init / MX_TIM1_Init / MX_TIM3_Init / MX_USART1_UART_Init */
   if (PCA9685_Init(&servos, &hi2c1, PCA9685_DEFAULT_ADDR) != HAL_OK) {
-      Error_Handler();               /* PCA9685 did not ACK: check wiring/address */
+      //Error_Handler();               /* PCA9685 did not ACK: check wiring/address */
   }
 
   if (DCMotor_Init(&rail, &htim1, TIM_CHANNEL_1,
@@ -174,10 +174,18 @@ int main(void)
 	    //-----------Calibrates DC Motor--------------//
 	    if (HAL_GetTick() - dbg_t >= 200) {                  /* 5 times a second */
 	        dbg_t = HAL_GetTick();
+
+	        if (hi2c1.State != HAL_I2C_STATE_READY) {
+	                    __HAL_I2C_RESET_HANDLE_STATE(&hi2c1);
+	                    HAL_I2C_DeInit(&hi2c1);
+	                    MX_I2C1_Init();
+	                }
+	        HAL_StatusTypeDef i2c_status = HAL_I2C_IsDeviceReady(&hi2c1, (0x40 << 1), 1, 10);
 	        char msg[80];
-	        int n = snprintf(msg, sizeof msg, "cnt=%ld pos_x10mm=%ld fault=%d\r\n",
-	                         (long)DCMotor_GetCounts(&rail),
+	        int n = snprintf(msg, sizeof(msg), "cnt=%ld pos=%ld i2c_err=%d fault=%d\r\n",
+	        				 (long)DCMotor_GetCounts(&rail),
 	                         (long)(DCMotor_GetPositionMm(&rail) * 10.0f),
+							 (int)i2c_status,
 	                         (int)rail.fault);
 	        HAL_UART_Transmit(&huart1, (uint8_t *)msg, n, 20);
 	    }
