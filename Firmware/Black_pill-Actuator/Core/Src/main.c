@@ -35,8 +35,8 @@
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 /* counts per mm = encoder counts/rev (x4 quadrature) x gear ratio / mm per output rev */
-#define COUNTS_PER_MM   42.0f      /* <-- REPLACE with your real value */
-#define RAIL_LENGTH_MM  1000.0f    /* UI max is 100 cm */
+#define COUNTS_PER_MM   18.75f      /* True empirical scale: 15,658 counts / 835 mm */
+#define RAIL_LENGTH_MM  835.0f    /* UI max is 100 cm */
 #define RX_BUF_SIZE     128        /* circular DMA buffer */
 /* USER CODE END PD */
 
@@ -150,14 +150,28 @@ int main(void)
                    &htim3, COUNTS_PER_MM) != HAL_OK) {
       Error_Handler();
   }
-  DCMotor_SetLimits(&rail, 0.0f, RAIL_LENGTH_MM);
-  DCMotor_SetGains(&rail, 20.0f, 5.0f, 0.5f);      /* tune on the real rail */
-
+    // --- ROBUST TUNING FOR LONG-SPAN BELT DRIVE ---
+  /* In main.c, right after DCMotor_Init or before updating gains */
+   DCMotor_SetLimits(&rail, 0.0f, RAIL_LENGTH_MM);
+    DCMotor_SetGains(&rail, 25.0f, 2.0f, 0.1f);      // Lower Kd to stop noise amplification; firm Kp
+    rail.min_duty = 0;                             // Floor power so it never stalls/stutters at low error
+    rail.tolerance_mm = 1.0f;                        // Relax tolerance slightly (from 0.5f) to stop hunting/chattering at target
   RobotCmd_Init(&servos, &rail);
 
   /* start circular DMA; runs forever, wraps at RX_BUF_SIZE */
   HAL_UART_Receive_DMA(&huart1, rx_buf, RX_BUF_SIZE);
 
+  char m[64]; int k;
+
+  DCMotor_SetDuty(&rail, 500);  HAL_Delay(1000);
+  k = snprintf(m, sizeof(m), "fwd cnt=%ld\r\n", (long)DCMotor_GetCounts(&rail));
+  HAL_UART_Transmit(&huart1, (uint8_t*)m, k, 50);
+
+  DCMotor_SetDuty(&rail, -500); HAL_Delay(1000);
+  k = snprintf(m, sizeof(m), "rev cnt=%ld\r\n", (long)DCMotor_GetCounts(&rail));
+  HAL_UART_Transmit(&huart1, (uint8_t*)m, k, 50);
+
+  DCMotor_Coast(&rail);
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -167,28 +181,30 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-	    uart_poll();
-	    DCMotor_Update(&rail);
-	    RobotCmd_Update();
+	  uart_poll();
+	  DCMotor_Update(&rail);
+	  RobotCmd_Update();
+	  if (HAL_GetTick() - dbg_t >= 200) {
+		  dbg_t = HAL_GetTick();
+		  if (hi2c1.State != HAL_I2C_STATE_READY) {
+			  __HAL_I2C_RESET_HANDLE_STATE(&hi2c1);
+			  HAL_I2C_DeInit(&hi2c1);
+			  MX_I2C1_Init(); }
+		  HAL_StatusTypeDef i2c_status = HAL_I2C_IsDeviceReady(&hi2c1, (0x40 << 1), 1, 10);
+		  char msg[128];
 
-	    //-----------Calibrates DC Motor--------------//
-	    if (HAL_GetTick() - dbg_t >= 200) {                  /* 5 times a second */
-	        dbg_t = HAL_GetTick();
-
-	        if (hi2c1.State != HAL_I2C_STATE_READY) {
-	                    __HAL_I2C_RESET_HANDLE_STATE(&hi2c1);
-	                    HAL_I2C_DeInit(&hi2c1);
-	                    MX_I2C1_Init();
-	                }
-	        HAL_StatusTypeDef i2c_status = HAL_I2C_IsDeviceReady(&hi2c1, (0x40 << 1), 1, 10);
-	        char msg[80];
-	        int n = snprintf(msg, sizeof(msg), "cnt=%ld pos=%ld i2c_err=%d fault=%d\r\n",
-	        				 (long)DCMotor_GetCounts(&rail),
-	                         (long)(DCMotor_GetPositionMm(&rail) * 10.0f),
-							 (int)i2c_status,
-	                         (int)rail.fault);
-	        HAL_UART_Transmit(&huart1, (uint8_t *)msg, n, 20);
-	    }
+		  int n = snprintf(msg, sizeof(msg),
+		          "cnt=%ld pos=%.1fmm target=%.1fmm setpoint=%.1fmm i2c_err=%d fault=%d\r\n",
+		          (long)DCMotor_GetCounts(&rail),
+		          (double)DCMotor_GetPositionMm(&rail),
+		          (double)rail.target_mm,
+		          (double)rail.setpoint_mm,
+		          (int)i2c_status,
+		          (int)rail.fault);
+		  if (n > 0 && n < (int)sizeof(msg)) {
+			  HAL_UART_Transmit(&huart1, (uint8_t *)msg, (uint16_t)n, 20);
+		  }
+	  }
   }
   /* USER CODE END 3 */
 }

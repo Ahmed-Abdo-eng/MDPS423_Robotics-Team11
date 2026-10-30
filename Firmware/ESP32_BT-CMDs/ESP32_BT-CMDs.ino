@@ -4,7 +4,7 @@
  *
  * Architecture:
  *   Web Control Hub <-> BLE <-> ESP32 <-> UART2 <-> STM32
- *             USB Serial <-> ESP32 <-> UART2 <-> STM32 (Added)
+ *        USB Serial <-> ESP32 <-> UART2 <-> STM32 (Added)
  *
  * Target:
  *   ESP32 Arduino Core 3.x
@@ -450,7 +450,7 @@ void loop()
             ? HIGH
             : LOW ;
 
-        digitalWrite(Config::LED_PIN, ledState);
+    digitalWrite(Config::LED_PIN, ledState);
 
     // Receive commands typed into the Arduino Serial Monitor (USB)
     pollUSBSerial();

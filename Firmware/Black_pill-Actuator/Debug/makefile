@@ -67,7 +67,7 @@ main-build: Black_pill-Actuator.elf secondary-outputs
 
 # Tool invocations
 Black_pill-Actuator.elf Black_pill-Actuator.map: $(OBJS) $(USER_OBJS) C:\Github_Repos\MDPS423_Robotics-Team11\Firmware\Black_pill-Actuator\STM32F401CCUX_FLASH.ld makefile objects.list $(OPTIONAL_TOOL_DEPS)
-	arm-none-eabi-gcc -o "Black_pill-Actuator.elf" @"objects.list" $(USER_OBJS) $(LIBS) -mcpu=cortex-m4 -T"C:\Github_Repos\MDPS423_Robotics-Team11\Firmware\Black_pill-Actuator\STM32F401CCUX_FLASH.ld" --specs=nosys.specs -Wl,-Map="Black_pill-Actuator.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+	arm-none-eabi-gcc -o "Black_pill-Actuator.elf" @"objects.list" $(USER_OBJS) $(LIBS) -mcpu=cortex-m4 -T"C:\Github_Repos\MDPS423_Robotics-Team11\Firmware\Black_pill-Actuator\STM32F401CCUX_FLASH.ld" --specs=nosys.specs -Wl,-Map="Black_pill-Actuator.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -u _printf_float -Wl,--start-group -lc -lm -Wl,--end-group
 	@echo 'Finished building target: $@'
 	@echo ' '
 

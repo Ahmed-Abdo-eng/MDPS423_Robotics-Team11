@@ -30,6 +30,8 @@ static float   cur[NUM_SERVOS];
 static float   tgt[NUM_SERVOS];
 static uint8_t spd[NUM_SERVOS];
 static bool    known[NUM_SERVOS];    /* false until the first command: jump straight there */
+static bool    first[NUM_SERVOS];    /* first command received, angle not written yet */
+static uint8_t turn;                 /* servo whose turn it is: servos move one at a time, 0 -> 4 */
 static uint32_t last_tick;
 
 void RobotCmd_Init(PCA9685_t *pca, DCMotor_t *rail)
@@ -40,7 +42,9 @@ void RobotCmd_Init(PCA9685_t *pca, DCMotor_t *rail)
         cur[i] = tgt[i] = 90.0f;
         spd[i] = DEFAULT_SPEED;
         known[i] = false;
+        first[i] = false;
     }
+    turn = 0;
     last_tick = HAL_GetTick();
 }
 
@@ -49,6 +53,10 @@ void RobotCmd_EmergencyStop(void)
     DCMotor_Stop(g_rail);                         /* motor coasts, controller disabled */
     for (uint8_t i = 0; i < NUM_SERVOS; i++) {
         tgt[i] = cur[i];                          /* freeze arm in place, keep holding */
+        if (first[i]) {                           /* never written yet: cancel, don't move it */
+            first[i] = false;
+            known[i] = false;
+        }
     }
 }
 
@@ -64,10 +72,9 @@ static void handle_servo(uint8_t i, bool is_speed, float value)
     if (value > (float)g_pca->servo_range_deg) value = (float)g_pca->servo_range_deg;
 
     tgt[i] = value;
-    if (!known[i]) {                              /* first command: no ramp from a guessed angle */
-        cur[i] = value;
-        known[i] = true;
-        PCA9685_SetServoAngle(g_pca, SERVO_TABLE[i].pca_ch, value);
+    if (!known[i]) {                              /* first command: no ramp from a guessed angle, */
+        known[i] = true;                          /* it jumps straight there when its turn comes  */
+        first[i] = true;
     }
 }
 
@@ -86,8 +93,7 @@ static void handle_line(char *line)
 
     /* ---- rail ---- */
     if (strcmp(line, "RAIL") == 0) {
-        DCMotor_ClearFault(g_rail);               /* a new move command clears a stall fault */
-        DCMotor_SetTargetMm(g_rail, value * 10.0f);       /* UI sends cm */
+        DCMotor_SetTargetMm(g_rail, value * 10.0f);
         return;
     }
     if (strcmp(line, "RAIL_SPD") == 0) {
@@ -139,16 +145,28 @@ void RobotCmd_Update(void)
     if ((now - last_tick) < SERVO_TICK_MS) return;
     last_tick = now;
 
-    for (uint8_t i = 0; i < NUM_SERVOS; i++) {
-        if (!known[i] || cur[i] == tgt[i]) continue;
+    /* servos move in turns (0 -> 4): find the next one, starting at the
+       current turn, that still has somewhere to go. The others wait. */
+    uint8_t i = turn, n;
+    for (n = 0; n < NUM_SERVOS; n++, i = (i + 1) % NUM_SERVOS) {
+        if (known[i] && (first[i] || cur[i] != tgt[i])) break;
+    }
+    if (n == NUM_SERVOS) return;                  /* nothing to do */
+    turn = i;
 
+    if (first[i]) {                               /* first command ever: jump to the angle */
+        cur[i] = tgt[i];
+        first[i] = false;
+    } else {
         float step = (float)spd[i] * SERVO_STEP_SCALE;
         float diff = tgt[i] - cur[i];
 
         if (diff > step)       cur[i] += step;
         else if (diff < -step) cur[i] -= step;
         else                   cur[i] = tgt[i];
-
-        PCA9685_SetServoAngle(g_pca, SERVO_TABLE[i].pca_ch, cur[i]);
     }
+
+    PCA9685_SetServoAngle(g_pca, SERVO_TABLE[i].pca_ch, cur[i]);
+
+    if (cur[i] == tgt[i]) turn = (i + 1) % NUM_SERVOS;   /* done: next servo's turn */
 }

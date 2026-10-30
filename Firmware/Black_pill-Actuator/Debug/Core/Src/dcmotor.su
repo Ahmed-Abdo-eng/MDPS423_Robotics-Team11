@@ -9,10 +9,10 @@
 ../Core/Src/dcmotor.c:72:7:DCMotor_GetPositionMm	16	static
 ../Core/Src/dcmotor.c:78:6:DCMotor_ZeroPosition	16	static
 ../Core/Src/dcmotor.c:91:19:DCMotor_Init	160	static
-../Core/Src/dcmotor.c:131:6:DCMotor_SetGains	24	static
-../Core/Src/dcmotor.c:137:6:DCMotor_SetLimits	24	static
-../Core/Src/dcmotor.c:147:6:DCMotor_SetTargetMm	16	static
-../Core/Src/dcmotor.c:153:6:DCMotor_AtTarget	24	static
-../Core/Src/dcmotor.c:158:6:DCMotor_Stop	16	static
-../Core/Src/dcmotor.c:167:6:DCMotor_ClearFault	16	static
-../Core/Src/dcmotor.c:173:6:DCMotor_Update	56	static
+../Core/Src/dcmotor.c:139:6:DCMotor_SetGains	24	static
+../Core/Src/dcmotor.c:145:6:DCMotor_SetLimits	24	static
+../Core/Src/dcmotor.c:155:6:DCMotor_SetTargetMm	16	static
+../Core/Src/dcmotor.c:161:6:DCMotor_AtTarget	24	static
+../Core/Src/dcmotor.c:166:6:DCMotor_Stop	16	static
+../Core/Src/dcmotor.c:175:6:DCMotor_ClearFault	16	static
+../Core/Src/dcmotor.c:191:6:DCMotor_Update	56	static

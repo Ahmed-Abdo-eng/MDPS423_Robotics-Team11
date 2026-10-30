@@ -123,8 +123,16 @@ HAL_StatusTypeDef DCMotor_Init(DCMotor_t *m,
     if ((st = HAL_TIM_Encoder_Start(enc_tim, TIM_CHANNEL_ALL)) != HAL_OK) return st;
 
     __HAL_TIM_SET_COUNTER(enc_tim, 0);
+
     m->enc_last = 0;
-    m->last_ms  = HAL_GetTick();
+    m->enc_pos = 0;
+
+    m->target_mm = 0.0f;
+    m->setpoint_mm = 0.0f;
+    m->prev_err = 0.0f;
+    m->integral = 0.0f;
+
+    m->last_ms = HAL_GetTick();
     return HAL_OK;
 }
 
@@ -170,6 +178,16 @@ void DCMotor_ClearFault(DCMotor_t *m)
     m->stall_start_ms = 0;
 }
 
+/* ------------------------------------------------------------------ */
+/* Speed control: you give a distance, it runs at a speed until there  */
+/* ------------------------------------------------------------------ */
+/* No PID. Drive at max_duty (set by RAIL_SPD), ramp up gently, slow   */
+/* down near the target, brake when within tolerance_mm.               */
+/* Tune these three to taste:                                          */
+#define RAIL_CREEP_DUTY      250      /* slowest duty that still moves the rail   */
+#define RAIL_DECEL_MM        40.0f    /* start slowing down this far from target  */
+#define RAIL_ACCEL_PER_S     2000.0f  /* duty units per second (0 -> 800 in 0.4s) */
+
 void DCMotor_Update(DCMotor_t *m)
 {
     DCMotor_EncUpdate(m);                   /* every pass: keeps 16-bit wrap safe */
@@ -181,56 +199,54 @@ void DCMotor_Update(DCMotor_t *m)
 
     if (!m->enabled || m->fault) return;
 
-    float pos = (float)m->enc_pos / m->counts_per_mm;
+    float pos  = (float)m->enc_pos / m->counts_per_mm;
+    float err  = m->target_mm - pos;
+    float dist = fabsf(err);
 
-    /* ramp the setpoint toward the target: smooth moves, no integral windup */
-    float step = m->max_speed_mm_s * dt;
-    float diff = m->target_mm - m->setpoint_mm;
-    m->setpoint_mm += clampf(diff, -step, step);
-
-    /* arrived: hold still, don't hunt around the target */
-    if (fabsf(m->target_mm - pos) <= m->tolerance_mm &&
-        fabsf(m->target_mm - m->setpoint_mm) < 0.001f) {
-        m->integral = 0;
+    /* arrived: hold still */
+    if (dist <= m->tolerance_mm) {
+        m->integral = 0;                    /* integral field = current duty now */
         m->stall_start_ms = 0;
         DCMotor_Brake(m);
         return;
     }
 
-    float err = m->setpoint_mm - pos;
+    /* speed limits */
+    float top   = (float)m->max_duty;
+    float creep = (float)RAIL_CREEP_DUTY;
+    if (m->min_duty > creep) creep = (float)m->min_duty;
+    if (creep > top) creep = top;
 
-    m->integral += err * dt;
-    if (m->ki > 0.0f) {                     /* anti-windup */
-        float lim = (float)m->max_duty / m->ki;
-        m->integral = clampf(m->integral, -lim, lim);
+    /* wanted duty: full speed, tapering to creep inside the decel zone */
+    float want = top;
+    if (dist < RAIL_DECEL_MM) {
+        want = top * dist / RAIL_DECEL_MM;
+        if (want < creep) want = creep;
     }
 
-    float deriv = (err - m->prev_err) / dt;
-    m->prev_err = err;
-
-    float out = m->kp * err + m->ki * m->integral + m->kd * deriv;
-    out = clampf(out, -(float)m->max_duty, (float)m->max_duty);
-
-    if (m->min_duty > 0 && fabsf(out) > 0.0f && fabsf(out) < m->min_duty) {
-        out = (out > 0 ? 1.0f : -1.0f) * (float)m->min_duty;
-    }
-
-    /* stall protection: high drive, no movement -> shut down */
-    if (fabsf(out) >= (float)m->stall_duty) {
-        if (m->stall_start_ms == 0) {
-            m->stall_start_ms = now;
-            m->stall_pos = pos;
-        } else if (fabsf(pos - m->stall_pos) > 0.5f) {
-            m->stall_start_ms = now;
-            m->stall_pos = pos;
-        } else if ((now - m->stall_start_ms) > m->stall_timeout_ms) {
-            m->fault = true;
-            DCMotor_Coast(m);
-            return;
-        }
+    /* ramp up slowly, drop immediately */
+    float duty = m->integral;               /* current duty magnitude */
+    if (duty < creep) duty = creep;
+    if (want > duty) {
+        duty += RAIL_ACCEL_PER_S * dt;
+        if (duty > want) duty = want;
     } else {
-        m->stall_start_ms = 0;
+        duty = want;
+    }
+    m->integral = duty;
+
+    /* stall protection: driving, but not moving -> shut down */
+    if (m->stall_start_ms == 0) {
+        m->stall_start_ms = now;
+        m->stall_pos = pos;
+    } else if (fabsf(pos - m->stall_pos) > 0.5f) {
+        m->stall_start_ms = now;
+        m->stall_pos = pos;
+    } else if ((now - m->stall_start_ms) > m->stall_timeout_ms) {
+        m->fault = true;
+        DCMotor_Coast(m);
+        return;
     }
 
-    DCMotor_SetDuty(m, (int16_t)out);
+    DCMotor_SetDuty(m, (int16_t)(err > 0 ? duty : -duty));
 }
