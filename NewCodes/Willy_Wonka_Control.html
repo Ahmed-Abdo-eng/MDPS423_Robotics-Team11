@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WILLY WONKA - 6-DOF Control Hub</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0b0e13; --panel:#12161d; --panel2:#171c25; --line:#252c38; --line2:#303948;
+    --text:#d7dde6; --mute:#7d8899; --amber:#ffb020; --amber2:#ff8a00; --cyan:#35d0ff;
+    --green:#3ddc84; --red:#ff4d4f; --violet:#a78bfa;
+  }
+  html,body{background:var(--bg);}
+  body{
+    font-family:'Inter',system-ui,sans-serif;color:var(--text);
+    background-image:
+      radial-gradient(1100px 520px at 90% -12%, rgba(255,176,32,.09), transparent 62%),
+      radial-gradient(900px 520px at -8% 8%, rgba(53,208,255,.07), transparent 62%),
+      radial-gradient(800px 500px at 50% 120%, rgba(167,139,250,.06), transparent 65%);
+    background-attachment:fixed;
+  }
+  .mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
+  .panel{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:18px;
+    box-shadow:0 1px 0 rgba(255,255,255,.04) inset, 0 18px 40px -22px rgba(0,0,0,.8);}
+  .chip{background:#0d1117;border:1px solid var(--line);border-radius:12px;}
+  .panel:hover{border-color:#303948;transition:border-color .2s;}
+  .btn{background:var(--panel2);border:1px solid var(--line2);color:var(--text);border-radius:12px;font-weight:600;font-size:12px;padding:8px 14px;transition:.15s;cursor:pointer;}
+  .btn:hover{background:#222a37;border-color:#44506a;}
+  .btn:active{transform:translateY(1px);}
+  .btn-amber{background:linear-gradient(180deg,var(--amber),var(--amber2));color:#1a1100;border:none;box-shadow:0 6px 20px -6px rgba(255,138,0,.55);}
+  .btn-amber:hover{filter:brightness(1.08);background:linear-gradient(180deg,var(--amber),var(--amber2));}
+  .btn-green{background:linear-gradient(180deg,#3ddc84,#1fae61);color:#04210f;border:none;}
+  .btn-green:hover{filter:brightness(1.08);background:linear-gradient(180deg,#3ddc84,#1fae61);}
+  .btn-danger{background:linear-gradient(180deg,#ff5a5c,#d92b2e);color:#fff;border:none;letter-spacing:.08em;font-weight:800;box-shadow:0 0 22px rgba(255,77,79,.35);animation:pulseRed 2.4s infinite;}
+  .btn-danger:hover{filter:brightness(1.1);background:linear-gradient(180deg,#ff5a5c,#d92b2e);}
+  @keyframes pulseRed{0%,100%{box-shadow:0 0 14px rgba(255,77,79,.30)}50%{box-shadow:0 0 28px rgba(255,77,79,.55)}}
+  .num{background:#0b0f15;border:1px solid var(--line);border-radius:8px;color:#f2f5f9;text-align:center;font-family:'JetBrains Mono',monospace;font-size:12px;padding:5px 6px;outline:none;width:64px;}
+  .num:focus{border-color:var(--amber);box-shadow:0 0 0 3px rgba(255,176,32,.15);}
+  input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+  input[type=number]{-moz-appearance:textfield}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:6px;border-radius:99px;background:linear-gradient(90deg,var(--amber) var(--p,50%),#232a36 var(--p,50%));outline:none;}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#fff;border:3px solid var(--amber);box-shadow:0 2px 8px rgba(0,0,0,.5);cursor:pointer;}
+  input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:#fff;border:3px solid var(--amber);cursor:pointer;}
+  .tab{flex:1;padding:11px;border-radius:10px;font-weight:700;font-size:13px;color:var(--mute);transition:.15s;}
+  .tab:hover{color:var(--text);background:#1b2230;}
+  .tab.active{background:linear-gradient(180deg,var(--amber),var(--amber2));color:#1a1100;box-shadow:0 6px 18px -8px rgba(255,138,0,.7);}
+  .fade-in{animation:fadeIn .3s ease-in-out}
+  @keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .tag{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--mute);font-family:'JetBrains Mono',monospace;}
+  .readout{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:22px;color:#fff;}
+  .readout small{font-size:11px;color:var(--mute);font-weight:500;margin-left:3px;}
+  #terminalLog::-webkit-scrollbar{width:8px}
+  #terminalLog::-webkit-scrollbar-thumb{background:#2a3342;border-radius:99px}
+  .logo-fallback{background:linear-gradient(135deg,var(--amber),var(--amber2));color:#1a1100;font-weight:800;}
+  .stripe{height:4px;background:repeating-linear-gradient(135deg,var(--amber) 0 10px,#15110a 10px 20px);border-radius:99px;opacity:.9}
+</style>
+</head>
+<body class="min-h-screen flex flex-col items-center p-4 sm:p-6 selection:bg-amber-400 selection:text-black">
+
+<!-- ================= HEADER ================= -->
+<header class="panel w-full max-w-6xl p-4 sm:p-5 mb-4 relative z-50">
+  <div class="flex flex-col lg:flex-row justify-between items-center gap-4">
+    <div class="flex items-center gap-4 w-full lg:w-auto">
+      <div class="w-14 h-14 rounded-xl border border-[#303948] overflow-hidden flex-shrink-0 logo-fallback flex items-center justify-center text-2xl" id="logoBox">
+        <img src="WhatsApp Image 2026-10-25 at 11.05.44 PM.jpeg" alt="Willy Wonka" class="w-full h-full object-cover" onerror="this.remove();document.getElementById('logoBox').textContent='W'">
+      </div>
+      <div>
+        <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-white">WILLY <span style="color:var(--amber)">WONKA</span></h1>
+        <p class="tag mt-0.5">6-DOF Robotic Arm · Control Hub</p>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-end gap-3 w-full lg:w-auto">
+      <div id="gamepadIndicator" class="hidden items-center gap-2 px-3 py-1.5 rounded-lg border border-violet-400/40 text-violet-300 bg-violet-400/10">
+        <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M21.58 6.96L18 4H6L2.42 6.96C2.15 7.18 2 7.53 2 7.9V14c0 .55.45 1 1 1h3l2-2h8l2 2h3c.55 0 1-.45 1-1V7.9c0-.37-.15-.72-.42-.94zM7.5 11c-.83 0-1.5-.67-1.5-1.5S6.67 8 7.5 8 9 8.67 9 9.5 8.33 11 7.5 11zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
+        <span class="text-[11px] mono font-bold uppercase tracking-wide">Gamepad</span>
+      </div>
+
+      <!-- Presets -->
+      <div class="relative" id="dropdownWrapper">
+        <button type="button" onclick="togglePresetsMenu()" class="btn flex items-center gap-2">
+          <span>Saved Presets</span>
+          <svg id="dropdownArrow" class="w-3.5 h-3.5 text-[#7d8899] transition-transform duration-150" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+        </button>
+        <div id="presetsDropdown" class="hidden absolute right-0 mt-2 w-80 panel shadow-2xl p-3 z-50">
+          <div class="flex justify-between items-center pb-2 mb-2 border-b border-[#252c38]">
+            <span class="tag">Ready Orientations</span>
+            <button type="button" onclick="runSequence()" class="text-[10px] font-bold px-2 py-1 rounded border border-amber-400/40 text-amber-300 bg-amber-400/10 hover:bg-amber-400/20">▶ Run Sequence</button>
+          </div>
+          <div class="space-y-2 mb-3" id="presetsList"></div>
+          <div class="flex gap-2 pt-2 border-t border-[#252c38]">
+            <button type="button" onclick="exportPresets()" class="btn flex-1 !text-[10px] !py-1.5">📥 Export JSON</button>
+            <button type="button" onclick="document.getElementById('importFile').click()" class="btn flex-1 !text-[10px] !py-1.5">📤 Import JSON</button>
+            <input type="file" id="importFile" class="hidden" accept=".json" onchange="importPresets(event)">
+          </div>
+        </div>
+      </div>
+
+      <!-- Connection -->
+      <div class="chip flex items-center gap-3 px-3 py-1.5">
+        <div class="flex items-center gap-2">
+          <span id="statusDot" class="inline-block rounded-full h-2.5 w-2.5" style="background:var(--red);box-shadow:0 0 8px var(--red)"></span>
+          <span id="statusText" class="text-xs mono text-[#7d8899] uppercase">Offline</span>
+        </div>
+        <button type="button" id="connectBtn" class="btn btn-green !py-1.5">Connect BT</button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<!-- ================= TABS ================= -->
+<section class="w-full max-w-6xl mb-4 flex gap-2 p-1.5 panel">
+  <button type="button" id="btn-joint" onclick="switchMode('joint')" class="tab active">M1 · Joint Control (Angles)</button>
+  <button type="button" id="btn-xyz" onclick="switchMode('xyz')" class="tab">M2 · Cartesian Control (XYZ)</button>
+</section>
+
+<!-- ================= ACTION BAR ================= -->
+<section class="w-full max-w-6xl panel p-3 mb-4 flex flex-wrap justify-between items-center gap-3">
+  <div class="flex flex-wrap items-center gap-3">
+    <button type="button" onclick="zeroRail()" class="btn">⌖ Set Rail Zero (0 cm)</button>
+    <button type="button" onclick="loadPreset()" class="btn" title="Reset the visuals to the saved start state (nothing is sent to the robot)">⟲ PRESET</button>
+    <button type="button" onclick="savePreset()" class="btn" title="Save the current visuals as the start state">● Set PRESET</button>
+    <div class="flex items-center gap-2 pl-3 border-l border-[#252c38]">
+      <button type="button" id="recordBtn" onclick="toggleRecord()" class="btn flex items-center gap-2">
+        <span id="recordDot" class="w-2 h-2 rounded-full bg-red-500"></span>
+        <span id="recordText">Record Macro</span>
+      </button>
+      <button type="button" id="playMacroBtn" onclick="playMacro()" class="hidden btn btn-green">▶ Play Recorded</button>
+    </div>
+  </div>
+  <button type="button" onclick="emergencyStop()" class="btn btn-danger !px-6 !py-2.5 uppercase ml-auto">■ Emergency Stop</button>
+</section>
+
+<!-- ================= MAIN LAYOUT ================= -->
+<div class="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
+
+  <div class="lg:col-span-2">
+    <!-- MODE 1 -->
+    <main id="mode-joint" class="grid grid-cols-1 sm:grid-cols-2 gap-4 fade-in">
+      <div id="jointCards" class="contents"></div>
+      <div class="sm:col-span-2">
+        <button type="button" onclick="applyAllJoints()" class="btn btn-amber w-full !py-3.5 !text-sm !rounded-xl tracking-wide">🚀 TRANSMIT ALL JOINT ANGLES</button>
+      </div>
+    </main>
+
+    <!-- MODE 2 -->
+    <main id="mode-xyz" class="hidden flex-col gap-4 fade-in">
+      <div class="panel p-6">
+        <h2 class="font-extrabold text-lg text-white mb-1">Inverse Kinematics Engine</h2>
+        <p class="text-sm text-[#7d8899] mb-5 max-w-2xl">Enter the target 3D coordinates (X, Y, Z). The system computes the joint angles automatically and sends them at the selected speed.</p>
+
+        <div class="chip p-4 mb-5 inline-block">
+          <label class="block tag mb-2" style="color:var(--amber)">IK Movement Speed (Step 1-10)</label>
+          <input type="number" id="ik-SPEED" min="1" max="10" value="5" class="num !w-32 !py-2 !text-sm">
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+          <div class="chip p-4">
+            <label class="block tag mb-2" style="color:var(--cyan)">X-Axis · Forward/Back</label>
+            <div class="flex items-center gap-2"><input type="number" id="ik-X" value="20" class="num !w-full !py-2 !text-sm"><span class="text-xs text-[#7d8899]">cm</span></div>
+          </div>
+          <div class="chip p-4">
+            <label class="block tag mb-2" style="color:var(--green)">Y-Axis · Left/Right</label>
+            <div class="flex items-center gap-2"><input type="number" id="ik-Y" value="0" class="num !w-full !py-2 !text-sm"><span class="text-xs text-[#7d8899]">cm</span></div>
+          </div>
+          <div class="chip p-4">
+            <label class="block tag mb-2" style="color:var(--amber)">Z-Axis · Up/Down</label>
+            <div class="flex items-center gap-2"><input type="number" id="ik-Z" value="15" class="num !w-full !py-2 !text-sm"><span class="text-xs text-[#7d8899]">cm</span></div>
+          </div>
+        </div>
+
+        <button type="button" onclick="calculateAndApplyIK()" class="btn btn-amber w-full !py-3.5 !text-sm !rounded-xl tracking-wide">CALCULATE IK &amp; TRANSMIT POSITIONS</button>
+      </div>
+    </main>
+  </div>
+
+  <!-- ===== SIDE: LIVE POSE ===== -->
+  <aside class="flex flex-col gap-4">
+    <div class="panel p-4">
+      <div class="flex justify-between items-center mb-3">
+        <span class="tag">Live Pose · Side View</span>
+        <span class="tag" style="color:var(--amber)">schematic</span>
+      </div>
+      <svg id="poseSide" viewBox="0 0 320 220" class="w-full rounded-lg" style="background:#0b0f15;border:1px solid #252c38">
+        <line x1="20" y1="190" x2="300" y2="190" stroke="#3a4558" stroke-width="3"/>
+        <rect id="railCar" x="30" y="178" width="46" height="12" rx="3" fill="#2a3342" stroke="#44506a"/>
+        <line id="link1" x1="0" y1="0" x2="0" y2="0" stroke="#ffb020" stroke-width="9" stroke-linecap="round"/>
+        <line id="link2" x1="0" y1="0" x2="0" y2="0" stroke="#35d0ff" stroke-width="7" stroke-linecap="round"/>
+        <line id="link3" x1="0" y1="0" x2="0" y2="0" stroke="#a78bfa" stroke-width="5" stroke-linecap="round"/>
+        <circle id="j0" r="7" fill="#0b0f15" stroke="#fff" stroke-width="2"/>
+        <circle id="j1" r="6" fill="#0b0f15" stroke="#fff" stroke-width="2"/>
+        <circle id="j2" r="5" fill="#0b0f15" stroke="#fff" stroke-width="2"/>
+        <g id="jaw" stroke="#a78bfa" stroke-width="3" stroke-linecap="round">
+          <line id="jawA" x1="0" y1="0" x2="0" y2="0"/><line id="jawB" x1="0" y1="0" x2="0" y2="0"/>
+        </g>
+      </svg>
+    </div>
+
+    <div class="panel p-4">
+      <div class="flex justify-between items-center mb-3"><span class="tag">Base · Top View</span></div>
+      <svg id="poseTop" viewBox="0 0 320 150" class="w-full rounded-lg" style="background:#0b0f15;border:1px solid #252c38">
+        <path d="M160 140 m-120 0 a120 120 0 0 1 240 0" fill="none" stroke="#252c38" stroke-width="1.5" stroke-dasharray="4 4"/>
+        <path d="M160 140 m-80 0 a80 80 0 0 1 160 0" fill="none" stroke="#1d2431" stroke-width="1.5"/>
+        <line x1="160" y1="140" x2="160" y2="20" stroke="#1d2431"/>
+        <line id="baseLine" x1="160" y1="140" x2="160" y2="30" stroke="#ffb020" stroke-width="5" stroke-linecap="round"/>
+        <circle cx="160" cy="140" r="9" fill="#0b0f15" stroke="#fff" stroke-width="2"/>
+        <text x="40" y="146" fill="#7d8899" font-size="10" font-family="JetBrains Mono">0°</text>
+        <text x="150" y="14" fill="#7d8899" font-size="10" font-family="JetBrains Mono">90°</text>
+        <text x="274" y="146" fill="#7d8899" font-size="10" font-family="JetBrains Mono">180°</text>
+      </svg>
+    </div>
+  </aside>
+</div>
+
+<!-- ================= TERMINAL ================= -->
+<section class="panel w-full max-w-6xl overflow-hidden mb-4">
+  <div class="px-4 py-2 border-b border-[#252c38] flex justify-between items-center bg-[#0f131a]">
+    <div class="flex items-center gap-2">
+      <span class="w-2.5 h-2.5 rounded-full bg-[#ff5f56]"></span><span class="w-2.5 h-2.5 rounded-full bg-[#ffbd2e]"></span><span class="w-2.5 h-2.5 rounded-full bg-[#27c93f]"></span>
+      <span class="tag ml-2">Bluetooth / UART Telemetry Log</span>
+    </div>
+    <button type="button" onclick="clearTerminal()" class="tag hover:text-white">Clear</button>
+  </div>
+  <div id="terminalLog" class="p-3 h-36 overflow-y-auto mono text-xs space-y-1.5 text-[#7d8899] bg-[#0a0d12]">
+    <div>[SYSTEM] WILLY WONKA initialized.</div>
+  </div>
+</section>
+
+<!-- ================= CREDITS ================= -->
+<footer class="w-full max-w-6xl panel p-5">
+  <div class="stripe mb-4"></div>
+  <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+    <div>
+      <div class="tag mb-1">Project Team</div>
+      <div class="text-sm text-[#7d8899]">WILLY WONKA · 6-DOF Robotic Arm Control Hub</div>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2 text-sm">
+      <div class="flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full" style="background:var(--amber)"></span>Mahmoud Mohamed Abd El-Hakim El-Aidy</div>
+      <div class="flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full" style="background:var(--cyan)"></span>Adham Adel Sayed Mohamed</div>
+      <div class="flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full" style="background:var(--green)"></span>Ahmed Khaled Makbouly</div>
+      <div class="flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full" style="background:var(--violet)"></span>Youssef Khaled Abbas</div>
+    </div>
+  </div>
+</footer>
+
+<script>
+/* =============== CONFIG =============== */
+const JOINTS = [
+  { key:'RAIL',  tag:'M01 // RAIL',       title:'Linear Rail',  unit:'cm',  min:0, max:100, def:0,  spdLabel:'PWM Speed',  spd:150, btn:'Apply Rail',     color:'#3ddc84' },
+  { key:'BASE',  tag:'M02 // BASE',       title:'Base Rotation',unit:'°',   min:0, max:180, def:90, spdLabel:'Speed Step', spd:5,   btn:'Apply Base',     color:'#ffb020' },
+  { key:'ARM1',  tag:'M03 // SHOULDER',   title:'Shoulder',     unit:'°',   min:0, max:180, def:90, spdLabel:'Speed Step', spd:5,   btn:'Apply Shoulder', color:'#ffb020' },
+  { key:'ARM2',  tag:'M04 // ELBOW',      title:'Elbow',        unit:'°',   min:0, max:180, def:90, spdLabel:'Speed Step', spd:5,   btn:'Apply Elbow',    color:'#35d0ff' },
+  { key:'G_ROT', tag:'M05 // WRIST ROLL', title:'Wrist Roll',   unit:'°',   min:0, max:180, def:90, spdLabel:'Speed Step', spd:5,   btn:'Apply Wrist',    color:'#a78bfa' },
+  { key:'G_JAW', tag:'M06 // JAW GRIP',   title:'Gripper Jaw',  unit:'°',   min:0, max:180, def:0,  spdLabel:'Speed Step', spd:5,   btn:'Apply Jaw',      color:'#a78bfa' },
+];
+const KEYS = JOINTS.map(j => j.key);
+
+/* Keyboard map: pos = increase, neg = decrease. label is shown under each card. */
+const KEYMAP = {
+  RAIL:  { pos:'d', neg:'a', label:'A/D', word:'rail' },
+  BASE:  { pos:'e', neg:'q', label:'Q/E', word:'base' },
+  ARM1:  { pos:'w', neg:'s', label:'W/S', word:'shoulder' },
+  ARM2:  { pos:'r', neg:'f', label:'R/F', word:'elbow' },
+  G_ROT: { pos:'x', neg:'z', label:'X/Z', word:'wrist roll' },
+  G_JAW: { pos:'v', neg:'c', label:'V/C', word:'jaw' },
+};
+
+/* =============== BUILD JOINT CARDS =============== */
+(function buildCards(){
+  const host = document.getElementById('jointCards');
+  host.innerHTML = JOINTS.map(j => `
+    <div class="panel p-4 flex flex-col">
+      <div class="flex justify-between items-center pb-2 mb-3 border-b border-[#252c38]">
+        <span class="tag" style="color:${j.color}">${j.tag}</span>
+        <span class="text-[11px] text-[#7d8899]">${j.title}</span>
+      </div>
+      <div class="text-[10px] mono text-[#7d8899] -mt-1 mb-3">Press ${KEYMAP[j.key].label} for ${KEYMAP[j.key].word} movement.</div>
+      <div class="flex items-end justify-between mb-3">
+        <div class="readout" id="read-${j.key}" contenteditable="true" spellcheck="false" inputmode="decimal" title="Click, type a value, press Enter to send" onfocus="readoutFocus('${j.key}')" onkeydown="readoutKey(event,'${j.key}')" onblur="readoutBlur('${j.key}')">${j.def}<small>${j.unit}</small></div>
+        <input type="number" id="input-${j.key}" value="${j.def}" min="${j.min}" max="${j.max}" class="num">
+      </div>
+      <input type="range" id="slider-${j.key}" min="${j.min}" max="${j.max}" value="${j.def}" class="mb-4">
+      <div class="chip flex items-center justify-between px-3 py-2 mb-3">
+        <span class="text-xs text-[#7d8899]">${j.spdLabel}</span>
+        <input type="number" id="speed-${j.key}" value="${j.spd}" class="num">
+      </div>
+      <button type="button" onclick="applyCommand('${j.key}')" class="btn w-full">${j.btn}</button>
+    </div>`).join('');
+
+  JOINTS.forEach(j => {
+    document.getElementById(`slider-${j.key}`).addEventListener('input', e => setJoint(j.key, e.target.value));
+    document.getElementById(`input-${j.key}`).addEventListener('input', e => setJoint(j.key, e.target.value));
+  });
+})();
+
+function setJoint(key, val){
+  const j = JOINTS.find(x => x.key === key);
+  let v = parseFloat(val); if (isNaN(v)) v = j.def;
+  v = Math.max(j.min, Math.min(j.max, v));
+  const inp = document.getElementById(`input-${key}`);
+  const sl  = document.getElementById(`slider-${key}`);
+  if (document.activeElement !== inp) inp.value = v;
+  sl.value = v;
+  sl.style.setProperty('--p', ((v - j.min) / (j.max - j.min) * 100) + '%');
+  const readEl = document.getElementById(`read-${key}`);
+  if (document.activeElement !== readEl) readEl.innerHTML = `${Math.round(v*10)/10}<small>${j.unit}</small>`;
+  drawPose();
+}
+function getJoint(key){ return parseFloat(document.getElementById(`input-${key}`).value) || 0; }
+
+/* =============== POSE DRAWING =============== */
+function drawPose(){
+  const rail = getJoint('RAIL'), base = getJoint('BASE');
+  const a1 = getJoint('ARM1'), a2 = getJoint('ARM2'), roll = getJoint('G_ROT'), jaw = getJoint('G_JAW');
+
+  const carX = 30 + (rail / 100) * 224;
+  document.getElementById('railCar').setAttribute('x', carX);
+  const bx = carX + 23, by = 178;
+
+  const rad = d => d * Math.PI / 180;
+  const t1 = rad(a1);                 // upper arm: 90° = vertical up
+  const t2 = rad(a1 - (a2 - 90));     // forearm relative to the elbow
+  const t3 = t2 - rad((roll - 90) * 0.2);
+  const L1 = 72, L2 = 62, L3 = 26;
+
+  const x1 = bx + L1 * Math.cos(t1), y1 = by - L1 * Math.sin(t1);
+  const x2 = x1 + L2 * Math.cos(t2), y2 = y1 - L2 * Math.sin(t2);
+  const x3 = x2 + L3 * Math.cos(t3), y3 = y2 - L3 * Math.sin(t3);
+
+  const set = (id, o) => { const el = document.getElementById(id); for (const k in o) el.setAttribute(k, o[k]); };
+  set('link1', {x1:bx,y1:by,x2:x1,y2:y1});
+  set('link2', {x1:x1,y1:y1,x2:x2,y2:y2});
+  set('link3', {x1:x2,y1:y2,x2:x3,y2:y3});
+  set('j0', {cx:bx,cy:by}); set('j1', {cx:x1,cy:y1}); set('j2', {cx:x2,cy:y2});
+
+  const open = rad(jaw / 180 * 40);
+  const g = 14;
+  set('jawA', {x1:x3,y1:y3,x2:x3 + g*Math.cos(t3 + open), y2:y3 - g*Math.sin(t3 + open)});
+  set('jawB', {x1:x3,y1:y3,x2:x3 + g*Math.cos(t3 - open), y2:y3 - g*Math.sin(t3 - open)});
+
+  const tb = rad(180 - base);
+  set('baseLine', {x2:160 + 110*Math.cos(tb), y2:140 - 110*Math.sin(tb)});
+}
+
+/* =============== GLOBALS =============== */
+let port, writer, currentMode = 'joint';
+const connectBtn = document.getElementById('connectBtn');
+const statusDot  = document.getElementById('statusDot');
+const statusText = document.getElementById('statusText');
+const terminalLog = document.getElementById('terminalLog');
+
+let isRecording = false, macroSteps = [], lastMacroTime = 0;
+let gamepadActive = false, lastGamepadSendTime = 0;
+
+/* =============== TERMINAL =============== */
+function logToTerminal(message, colorClass = "text-[#7d8899]"){
+  const line = document.createElement("div");
+  line.className = colorClass + " break-words";
+  line.textContent = `[${new Date().toLocaleTimeString('en-US', { hour12:false })}] ${message}`;
+  terminalLog.appendChild(line);
+  while (terminalLog.childElementCount > 300) terminalLog.firstChild.remove();
+  terminalLog.scrollTop = terminalLog.scrollHeight;
+}
+function clearTerminal(){ terminalLog.replaceChildren(); logToTerminal("[SYSTEM] Terminal cleared."); }
+
+/* =============== PRESETS =============== */
+const DEFAULT_PRESETS = {
+  1: { name:"Home",  RAIL:0,  BASE:90,  ARM1:90, ARM2:90,  G_ROT:90, G_JAW:0 },
+  2: { name:"Pick",  RAIL:35, BASE:90,  ARM1:45, ARM2:120, G_ROT:90, G_JAW:140 },
+  3: { name:"Place", RAIL:85, BASE:135, ARM1:60, ARM2:110, G_ROT:90, G_JAW:20 }
+};
+let presets;
+try { presets = JSON.parse(localStorage.getItem('willy_wonka_presets')) || DEFAULT_PRESETS; } catch(e){ presets = DEFAULT_PRESETS; }
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function persist(){ try{ localStorage.setItem('willy_wonka_presets', JSON.stringify(presets)); }catch(e){} }
+
+function renderPresets(){
+  const list = document.getElementById('presetsList');
+  list.innerHTML = '';
+  for (let slot = 1; slot <= 3; slot++){
+    const p = presets[slot] || DEFAULT_PRESETS[slot];
+    list.innerHTML += `
+      <div class="chip p-2.5">
+        <div class="flex justify-between items-center mb-1.5">
+          <span class="text-xs font-semibold text-white">#${slot} · ${esc(p.name)}</span>
+          <button type="button" onclick="saveCurrentToSlot(${slot})" class="btn !text-[10px] !px-2 !py-0.5">Save Current</button>
+        </div>
+        <button type="button" onclick="applyPreset(${slot})" class="btn w-full !text-amber-300 !py-1">Load &amp; Execute</button>
+      </div>`;
+  }
+}
+renderPresets();
+
+function togglePresetsMenu(){
+  document.getElementById('presetsDropdown').classList.toggle('hidden');
+  document.getElementById('dropdownArrow').classList.toggle('rotate-180');
+}
+window.addEventListener('click', e => {
+  if (!document.getElementById('dropdownWrapper').contains(e.target)){
+    document.getElementById('presetsDropdown').classList.add('hidden');
+    document.getElementById('dropdownArrow').classList.remove('rotate-180');
+  }
+});
+
+function exportPresets(){
+  const a = document.createElement('a');
+  a.href = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(presets, null, 2));
+  a.download = "willy_wonka_presets.json";
+  document.body.appendChild(a); a.click(); a.remove();
+  logToTerminal("[SYSTEM] Presets JSON exported.", "text-[#3ddc84]");
+}
+function importPresets(event){
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const data = JSON.parse(e.target.result);
+      for (let s = 1; s <= 3; s++) if (!data[s] || KEYS.some(k => data[s][k] === undefined)) throw new Error('bad');
+      presets = data; persist(); renderPresets();
+      logToTerminal("[SYSTEM] Presets imported successfully.", "text-[#3ddc84]");
+    } catch(err){ logToTerminal("[ERROR] Invalid presets JSON file.", "text-[#ff4d4f]"); }
+  };
+  reader.readAsText(file);
+  event.target.value = '';
+}
+function saveCurrentToSlot(slot){
+  const p = { ...presets[slot] };
+  KEYS.forEach(k => p[k] = getJoint(k));
+  presets[slot] = p; persist(); renderPresets();
+  logToTerminal(`[PRESET] Saved to #${slot}`, "text-[#3ddc84]");
+}
+async function applyPreset(slot){
+  const data = presets[slot];
+  if (!data) return;
+  logToTerminal(`[PRESET] Executing #${slot}...`, "text-[#35d0ff]");
+  for (const key of KEYS){
+    setJoint(key, data[key]);
+    await sendDataToESP32(`${key}:${data[key]}`);
+    await new Promise(r => setTimeout(r, 40));
+  }
+}
+async function runSequence(){
+  document.getElementById('presetsDropdown').classList.add('hidden');
+  logToTerminal("[SEQUENCE] Starting 1 → 2 → 3...", "text-[#ffb020]");
+  for (let i = 1; i <= 3; i++){ await applyPreset(i); await new Promise(r => setTimeout(r, 2000)); }
+  logToTerminal("[SEQUENCE] Finished.", "text-[#3ddc84]");
+}
+
+/* =============== TYPE INTO THE VALUE BOX =============== */
+function readoutFocus(key){
+  const el = document.getElementById(`read-${key}`);
+  el.textContent = getJoint(key);            // show the bare number while editing
+}
+function readoutKey(e, key){
+  if (e.key === 'Enter'){ e.preventDefault(); commitReadout(key); e.target.blur(); }
+  else if (e.key === 'Escape'){ e.preventDefault(); e.target.blur(); }
+}
+function commitReadout(key){
+  const el = document.getElementById(`read-${key}`);
+  const v = parseFloat(el.textContent);
+  if (isNaN(v)) { logToTerminal(`[ERROR] ${key}: not a number.`, "text-[#ff4d4f]"); return; }
+  setJoint(key, v);
+  applyCommand(key);
+}
+function readoutBlur(key){
+  setJoint(key, getJoint(key));              // re-render the value cleanly
+}
+
+/* =============== PRESET (start state) =============== */
+const START_KEY = 'willy_wonka_start_preset';
+const START_DEFAULT = { RAIL:0, BASE:90, ARM1:90, ARM2:90, G_ROT:90, G_JAW:0 };
+function getStartPreset(){
+  try { return JSON.parse(localStorage.getItem(START_KEY)) || START_DEFAULT; }
+  catch(e){ return START_DEFAULT; }
+}
+function loadPreset(){
+  const p = getStartPreset();
+  KEYS.forEach(k => setJoint(k, p[k] !== undefined ? p[k] : JOINTS.find(j => j.key === k).def));
+  logToTerminal("[PRESET] Visuals reset to start state. Nothing sent to the robot.", "text-[#35d0ff]");
+}
+function savePreset(){
+  const p = {};
+  KEYS.forEach(k => p[k] = getJoint(k));
+  try { localStorage.setItem(START_KEY, JSON.stringify(p)); } catch(e){}
+  logToTerminal("[PRESET] Current visuals saved as the start state.", "text-[#3ddc84]");
+}
+
+/* =============== KEYBOARD CONTROL =============== */
+const KB_TICK_MS = 80;
+const KB_MAP = {};                            // letter -> { joint, dir }
+Object.entries(KEYMAP).forEach(([joint, m]) => {
+  KB_MAP[m.pos] = { joint, dir: +1 };
+  KB_MAP[m.neg] = { joint, dir: -1 };
+});
+const heldKeys = new Set();
+let kbTimer = null;
+
+function isTyping(el){
+  return !!el && (el.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(el.tagName));
+}
+function kbStep(joint){
+  if (joint === 'RAIL') return 0.5;          // cm per tick
+  const spd = parseFloat(document.getElementById(`speed-${joint}`).value) || 5;
+  return Math.max(0.5, spd * 0.5);           // degrees per tick
+}
+function kbTick(){
+  const moved = new Set();
+  heldKeys.forEach(k => {
+    const hit = KB_MAP[k];
+    if (!hit || moved.has(hit.joint)) return;
+    moved.add(hit.joint);
+    const j = JOINTS.find(x => x.key === hit.joint);
+    let v = getJoint(hit.joint) + hit.dir * kbStep(hit.joint);
+    v = Math.max(j.min, Math.min(j.max, v));
+    v = (hit.joint === 'RAIL') ? Math.round(v * 10) / 10 : Math.round(v);
+    setJoint(hit.joint, v);
+    sendDataToESP32(`${hit.joint}:${v}`);
+  });
+}
+function kbStop(){
+  if (kbTimer){ clearInterval(kbTimer); kbTimer = null; }
+}
+window.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+  const k = e.key.toLowerCase();
+  const hit = KB_MAP[k];
+  if (!hit) return;
+  e.preventDefault();
+  if (e.repeat || heldKeys.has(k)) return;
+  heldKeys.add(k);
+  // send this joint's speed once so the ESP uses the value on screen
+  sendDataToESP32(`${hit.joint}_SPD:${document.getElementById(`speed-${hit.joint}`).value || 5}`);
+  if (!kbTimer) kbTimer = setInterval(kbTick, KB_TICK_MS);
+  kbTick();
+});
+window.addEventListener('keyup', e => {
+  heldKeys.delete(e.key.toLowerCase());
+  if (heldKeys.size === 0) kbStop();
+});
+window.addEventListener('blur', () => { heldKeys.clear(); kbStop(); });
+
+/* =============== MODE SWITCH =============== */
+function switchMode(mode){
+  currentMode = mode;
+  const j = document.getElementById('mode-joint'), x = document.getElementById('mode-xyz');
+  document.getElementById('btn-joint').classList.toggle('active', mode === 'joint');
+  document.getElementById('btn-xyz').classList.toggle('active', mode === 'xyz');
+  if (mode === 'joint'){ j.classList.remove('hidden'); j.classList.add('grid'); x.classList.add('hidden'); x.classList.remove('flex'); }
+  else { x.classList.remove('hidden'); x.classList.add('flex'); j.classList.add('hidden'); j.classList.remove('grid'); }
+}
+
+/* =============== WEB BLUETOOTH (BLE) =============== */
+const BLE_NAME    = 'WILLY_WONKA';
+const BLE_SERVICE = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+const BLE_RX      = '6e400002-b5a3-f393-e0a9-e50e24dcca9e'; // page -> ESP32
+const BLE_TX      = '6e400003-b5a3-f393-e0a9-e50e24dcca9e'; // ESP32 -> page
+let bleDevice = null, bleRx = null, bleQueue = Promise.resolve(), bleRxBuf = '';
+
+function setOnline(on){
+  const c = on ? 'var(--green)' : 'var(--red)';
+  statusDot.style.background = c; statusDot.style.boxShadow = '0 0 8px ' + c;
+  statusText.textContent = on ? 'Online' : 'Offline';
+  connectBtn.textContent = on ? 'Disconnect' : 'Connect BT';
+  connectBtn.disabled = false;
+  connectBtn.classList.toggle('btn-green', !on);
+}
+
+connectBtn.addEventListener('click', async () => {
+  if (bleDevice && bleDevice.gatt.connected){ bleDevice.gatt.disconnect(); return; }
+  if (!navigator.bluetooth){ logToTerminal("[ERROR] Web Bluetooth not supported (use Chrome/Edge).", "text-[#ff4d4f]"); return; }
+  try {
+    bleDevice = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [BLE_SERVICE] }],
+      optionalServices: [BLE_SERVICE]
+    });
+    bleDevice.addEventListener('gattserverdisconnected', () => {
+      bleRx = null; writer = null; setOnline(false);
+      logToTerminal("[SYSTEM] Bluetooth disconnected.", "text-[#ff4d4f]");
+    });
+    connectBtn.textContent = 'Connecting...'; connectBtn.disabled = true;
+    const server  = await bleDevice.gatt.connect();
+    const service = await server.getPrimaryService(BLE_SERVICE);
+    bleRx = await service.getCharacteristic(BLE_RX);
+    const tx = await service.getCharacteristic(BLE_TX);
+    await tx.startNotifications();
+    tx.addEventListener('characteristicvaluechanged', e => {
+      bleRxBuf += new TextDecoder().decode(e.target.value);
+      let i;
+      while ((i = bleRxBuf.indexOf('\n')) >= 0){
+        const msg = bleRxBuf.slice(0, i).trim(); bleRxBuf = bleRxBuf.slice(i + 1);
+        if (msg) logToTerminal(`[RX] ${msg}`, msg.startsWith('ERR') ? "text-[#ff4d4f]" : "text-[#7dd3fc]");
+      }
+    });
+    writer = true; // marks the link as ready
+    setOnline(true);
+    logToTerminal("[SYSTEM] Connected to " + bleDevice.name + " over Bluetooth.", "text-[#3ddc84]");
+  } catch (error){
+    setOnline(false);
+    logToTerminal("[ERROR] Connection failed: " + error.message, "text-[#ff4d4f]");
+  }
+});
+
+async function sendDataToESP32(data){
+  const cleanData = data.trim();
+  if (isRecording){
+    const now = Date.now();
+    macroSteps.push({ delay: now - lastMacroTime, command: cleanData });
+    lastMacroTime = now;
+  }
+  if (bleRx){
+    // queue writes so BLE operations never overlap
+    bleQueue = bleQueue.then(async () => {
+      try {
+        await bleRx.writeValueWithoutResponse(new TextEncoder().encode(cleanData + "\n"));
+        logToTerminal(`[TX] ${cleanData}`, "text-[#d7dde6]");
+      } catch (error){ logToTerminal("[ERROR] Write failed: " + error.message, "text-[#ff4d4f]"); }
+    });
+    return bleQueue;
+  } else {
+    logToTerminal(`[SIM_TX] ${cleanData}`, "text-[#7d8899]");
+  }
+}
+
+/* =============== MACROS =============== */
+function toggleRecord(){
+  const btn = document.getElementById('recordBtn'), playBtn = document.getElementById('playMacroBtn');
+  const dot = document.getElementById('recordDot'), txt = document.getElementById('recordText');
+  if (!isRecording){
+    isRecording = true; macroSteps = []; lastMacroTime = Date.now();
+    txt.textContent = 'Stop Recording';
+    btn.style.borderColor = 'var(--red)'; btn.style.color = 'var(--red)';
+    dot.classList.add('animate-ping'); playBtn.classList.add('hidden');
+    logToTerminal("[MACRO] Recording started. Move joints to record the path...", "text-[#ffb020]");
+  } else {
+    isRecording = false;
+    txt.textContent = 'Record Macro';
+    btn.style.borderColor = ''; btn.style.color = '';
+    dot.classList.remove('animate-ping');
+    if (macroSteps.length > 0) playBtn.classList.remove('hidden');
+    logToTerminal(`[MACRO] Recording stopped. ${macroSteps.length} steps saved.`, "text-[#3ddc84]");
+  }
+}
+async function playMacro(){
+  logToTerminal("[MACRO] Playing recorded sequence...", "text-[#35d0ff]");
+  for (const step of macroSteps){
+    await new Promise(r => setTimeout(r, Math.min(step.delay, 3000)));
+    const prev = isRecording; isRecording = false;
+    await sendDataToESP32(step.command);
+    isRecording = prev;
+  }
+  logToTerminal("[MACRO] Playback finished.", "text-[#3ddc84]");
+}
+
+/* =============== GAMEPAD =============== */
+window.addEventListener("gamepadconnected", e => {
+  gamepadActive = true;
+  const el = document.getElementById('gamepadIndicator'); el.classList.remove('hidden'); el.classList.add('flex');
+  logToTerminal(`[GAMEPAD] Connected: ${e.gamepad.id}`, "text-[#a78bfa]");
+  requestAnimationFrame(pollGamepad);
+});
+window.addEventListener("gamepaddisconnected", () => {
+  gamepadActive = false;
+  const el = document.getElementById('gamepadIndicator'); el.classList.add('hidden'); el.classList.remove('flex');
+  logToTerminal("[GAMEPAD] Disconnected.", "text-[#ff4d4f]");
+});
+function pollGamepad(){
+  if (!gamepadActive) return;
+  const gp = navigator.getGamepads()[0];
+  if (gp){
+    const now = Date.now();
+    if (now - lastGamepadSendTime > 200){
+      const axisX = gp.axes[0] || 0, axisY = gp.axes[1] || 0, axisZ = gp.axes[3] || 0;
+      if ((Math.abs(axisX) > 0.2 || Math.abs(axisY) > 0.2 || Math.abs(axisZ) > 0.2) && currentMode === 'xyz'){
+        const X = document.getElementById('ik-X'), Y = document.getElementById('ik-Y'), Z = document.getElementById('ik-Z');
+        if (Math.abs(axisY) > 0.2) X.value = (parseFloat(X.value) - axisY * 3).toFixed(1);
+        if (Math.abs(axisX) > 0.2) Y.value = (parseFloat(Y.value) + axisX * 3).toFixed(1);
+        if (Math.abs(axisZ) > 0.2) Z.value = (parseFloat(Z.value) - axisZ * 3).toFixed(1);
+        calculateAndApplyIK(false);
+        lastGamepadSendTime = now;
+      }
+      const r2 = gp.buttons[7] && gp.buttons[7].pressed, l2 = gp.buttons[6] && gp.buttons[6].pressed;
+      if (r2 || l2){
+        let jaw = getJoint('G_JAW');
+        if (r2) jaw = Math.min(180, jaw + 10);
+        if (l2) jaw = Math.max(0, jaw - 10);
+        setJoint('G_JAW', jaw);
+        applyCommand('G_JAW');
+        lastGamepadSendTime = now;
+      }
+    }
+  }
+  requestAnimationFrame(pollGamepad);
+}
+
+/* =============== ACTIONS =============== */
+async function applyCommand(cmdName){
+  const val = document.getElementById(`input-${cmdName}`).value;
+  const spd = document.getElementById(`speed-${cmdName}`).value || 5;
+  await sendDataToESP32(`${cmdName}_SPD:${spd}`);
+  await new Promise(r => setTimeout(r, 20));
+  await sendDataToESP32(`${cmdName}:${val}`);
+}
+async function applyAllJoints(){
+  logToTerminal("[SYSTEM] Sending all joint angles...", "text-[#ffb020]");
+  for (const m of KEYS){ await applyCommand(m); await new Promise(r => setTimeout(r, 40)); }
+}
+async function emergencyStop(){
+  logToTerminal("[ALERT] EMERGENCY STOP!", "text-[#ff4d4f] font-bold");
+  await sendDataToESP32("STOP:0");
+}
+async function zeroRail(){
+  setJoint('RAIL', 0);
+  logToTerminal("[CALIBRATION] Rail zeroed.", "text-[#35d0ff]");
+  await sendDataToESP32("RAIL_ZERO:0");
+}
+async function calculateAndApplyIK(verbose = true){
+  const x = parseFloat(document.getElementById('ik-X').value) || 0;
+  const y = parseFloat(document.getElementById('ik-Y').value) || 0;
+  const z = parseFloat(document.getElementById('ik-Z').value) || 0;
+  const ikSpeed = document.getElementById('ik-SPEED').value;
+  if (verbose) logToTerminal(`[IK ENGINE] Calc XYZ at speed ${ikSpeed}...`, "text-[#ffb020]");
+
+  const clamp = v => Math.round(Math.max(0, Math.min(180, v)));
+  setJoint('BASE', clamp(Math.atan2(y, x) * 180 / Math.PI + 90));
+  setJoint('ARM1', clamp(90 - z * 1.5));
+  setJoint('ARM2', clamp(45 + Math.sqrt(x*x + y*y) * 2));
+
+  ['BASE','ARM1','ARM2','G_ROT','G_JAW'].forEach(m => { document.getElementById(`speed-${m}`).value = ikSpeed; });
+  await applyAllJoints();
+}
+
+/* =============== INIT =============== */
+JOINTS.forEach(j => setJoint(j.key, j.def));
+</script>
+</body>
+</html>
