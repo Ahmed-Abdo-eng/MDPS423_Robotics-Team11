@@ -97,7 +97,7 @@
       </div>
 
       <div class="flex flex-wrap items-center gap-3">
-        <label class="flex items-center gap-1.5" title="Sets servo ramping speed (1-10) for all PCA9685 channels">
+        <label class="flex items-center gap-1.5" title="Sets servo ramping speed (1-10) for all servos">
           <span class="text-slate-300 font-semibold">Servo Spd:</span>
           <input id="globalServoSpd" type="number" min="1" max="10" step="1" value="5" class="w-12 px-1.5 py-1 rounded bg-slate-900 border border-slate-700 mono text-xs text-amber-400 text-center">
           <button id="btnSendServoSpd" type="button" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-white font-semibold text-[11px] border border-slate-700 transition">Set</button>
@@ -110,6 +110,17 @@
         <button id="btnRailZero" type="button" class="px-2.5 py-1 rounded bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 font-bold text-[11px] uppercase tracking-wider transition">
           Zero Rail (RAIL_ZERO:0)
         </button>
+        <label class="flex items-center gap-1.5" title="Open-loop jog PWM (0..255). Hold a jog button to move the rail.">
+          <span class="text-slate-300 font-semibold">Jog PWM:</span>
+          <input id="railJogPwm" type="number" min="30" max="255" step="5" value="120" class="w-14 px-1.5 py-1 rounded bg-slate-900 border border-slate-700 mono text-xs text-emerald-400 text-center">
+        </label>
+        <button id="btnJogNeg" type="button" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 active:bg-sky-700 text-white font-bold text-[11px] border border-slate-700 transition select-none touch-none">&#9664; Jog</button>
+        <button id="btnJogPos" type="button" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 active:bg-sky-700 text-white font-bold text-[11px] border border-slate-700 transition select-none touch-none">Jog &#9654;</button>
+        <button id="btnRailHome" type="button" class="px-2.5 py-1 rounded bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/30 font-bold text-[11px] uppercase tracking-wider transition" title="Drive toward 0 until the end stop, then set 0 there (RAIL_HOME)">
+          Home Rail
+        </button>
+        <button id="btnRailTest" type="button" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-[11px] border border-slate-700 transition" title="Short + pulse to check encoder direction (RAIL_TEST). Needs a few cm of free travel.">Test Dir</button>
+        <button id="btnRailCounts" type="button" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-[11px] border border-slate-700 transition" title="Log raw encoder counts (RAIL_COUNTS)">Counts</button>
       </div>
     </div>
 
@@ -174,7 +185,7 @@
                 <span class="text-slate-400 mono text-xs">&deg;</span>
               </div>
             </div>
-            <p class="text-xs text-slate-400 mb-4">Command: <code class="text-amber-400 mono">BASE:[0-180]</code> &middot; PCA Ch 0 &middot; Keys <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">W</kbd> / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">S</kbd></p>
+            <p class="text-xs text-slate-400 mb-4">Command: <code class="text-amber-400 mono">BASE:[0-180]</code> &middot; GPIO 13 &middot; Keys <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">W</kbd> / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">S</kbd></p>
           </div>
           <div>
             <input id="slider-BASE" type="range" min="0" max="180" step="0.5" value="90" class="slider-purple">
@@ -200,7 +211,7 @@
                 <span class="text-slate-400 mono text-xs">&deg;</span>
               </div>
             </div>
-            <p class="text-xs text-slate-400 mb-4">Command: <code class="text-amber-400 mono">ARM1:[15-135]</code> &middot; PCA Ch 1 &middot; Keys <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">E</kbd> / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">D</kbd></p>
+            <p class="text-xs text-slate-400 mb-4">Command: <code class="text-amber-400 mono">ARM1:[15-135]</code> &middot; GPIO 14 &middot; Keys <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">E</kbd> / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">D</kbd></p>
           </div>
           <div>
             <input id="slider-ARM1" type="range" min="15" max="135" step="0.5" value="62.3" class="slider-purple">
@@ -226,7 +237,7 @@
                 <span class="text-slate-400 mono text-xs">&deg;</span>
               </div>
             </div>
-            <p class="text-xs text-slate-400 mb-4">Command: <code class="text-sky-400 mono">ARM2:[45-155]</code> &middot; PCA Ch 2 &middot; Keys <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">R</kbd> / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">F</kbd></p>
+            <p class="text-xs text-slate-400 mb-4">Command: <code class="text-sky-400 mono">ARM2:[45-155]</code> &middot; GPIO 16 &middot; Keys <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">R</kbd> / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">F</kbd></p>
           </div>
           <div>
             <input id="slider-ARM2" type="range" min="45" max="155" step="0.5" value="133.6" class="slider-purple">
@@ -252,7 +263,7 @@
                 <span class="text-slate-400 mono text-xs">&deg;</span>
               </div>
             </div>
-            <p class="text-xs text-slate-400 mb-4">Command: <code class="text-violet-400 mono">G_ROT:[0-180]</code> &middot; PCA Ch 3 &middot; Keys <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">T</kbd> / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">G</kbd></p>
+            <p class="text-xs text-slate-400 mb-4">Command: <code class="text-violet-400 mono">G_ROT:[0-180]</code> &middot; GPIO 17 &middot; Keys <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">T</kbd> / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">G</kbd></p>
           </div>
           <div>
             <input id="slider-G_ROT" type="range" min="0" max="180" step="1" value="90">
@@ -278,7 +289,7 @@
                 <span class="text-slate-400 mono text-xs">&deg;</span>
               </div>
             </div>
-            <p class="text-xs text-slate-400 mb-4">Command: <code class="text-violet-400 mono">G_JAW:[0-180]</code> &middot; PCA Ch 4 &middot; Keys <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">Y</kbd> / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">H</kbd></p>
+            <p class="text-xs text-slate-400 mb-4">Command: <code class="text-violet-400 mono">G_JAW:[0-180]</code> &middot; GPIO 18 &middot; Keys <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">Y</kbd> / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 mono text-[10px] text-white">H</kbd></p>
           </div>
           <div>
             <input id="slider-G_JAW" type="range" min="0" max="180" step="1" value="140">
@@ -292,6 +303,30 @@
         </div>
 
         <button id="applyAllBtn" type="button" class="sm:col-span-2 w-full py-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-bold text-base uppercase tracking-widest transition shadow-lg">Apply All</button>
+
+        <div class="card-panel p-5 space-y-3 sm:col-span-2">
+          <div class="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
+            <div>
+              <h2 class="text-sm font-bold uppercase tracking-wider text-amber-400">Joint Angle Calibration</h2>
+              <p class="text-xs text-slate-400 mt-0.5">Kinematic angle = <b>m</b> &times; servo + <b>b</b>. Sliders and commands stay in servo degrees; the views, FK and IK use the kinematic angle. Defaults reproduce the old fixed mapping.</p>
+            </div>
+            <button id="btnCalReset" type="button" class="shrink-0 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-[11px] border border-slate-700 transition">Reset defaults</button>
+          </div>
+          <div id="calRows" class="space-y-4"></div>
+          <p class="text-[11px] text-slate-500">Two-point calibration: press <b>Go A</b>, measure the real joint angle (phone angle app), type it in <b>actual&deg;</b>; do the same for B at a different servo angle; press <b>Compute</b>. Angles: BASE from the +X rail axis (90&deg; = straight out, perpendicular to the rail). ARM1 = upper arm from horizontal (0&deg; = pointing out, 90&deg; = vertical). ARM2 = forearm from horizontal, <b>positive = pointing DOWN</b>, negative = pointing up (the side view labels it the other way round).</p>
+        </div>
+
+        <div class="card-panel p-5 space-y-3 sm:col-span-2">
+          <div class="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
+            <div>
+              <h2 class="text-sm font-bold uppercase tracking-wider text-rose-400">Servo Angle Limits</h2>
+              <p class="text-xs text-slate-400 mt-0.5">Set the allowed servo range for each joint (servo degrees). Sliders, number boxes, keyboard keys, presets and the IK solver all stay inside it. The grey text shows the same range as the real joint angle, using the calibration above.</p>
+            </div>
+            <button id="btnLimReset" type="button" class="shrink-0 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-[11px] border border-slate-700 transition">Reset limits</button>
+          </div>
+          <div id="limRows" class="space-y-2"></div>
+          <p class="text-[11px] text-slate-500">Changing a limit never moves the arm by itself. If the current slider value falls outside the new range, the slider is pulled inside it and you press <b>Apply</b> to move the arm there. Limits are saved in this browser.</p>
+        </div>
 
         <div class="card-panel p-5 space-y-4 sm:col-span-2">
           <div class="flex items-center justify-between border-b border-slate-800 pb-3">
@@ -408,26 +443,14 @@ L2_MM       = 160.00
 L_WRIST_MM  = 35.35
 L_DROP_MM   = 147.69
 
-ARM1_REVERSED = True
-ARM2_REVERSED = True
+# Servo <-> kinematic angle mapping now lives in the page (Joint Angle Calibration).
+# Everything below works purely in kinematic degrees.
 
-def arm1_servo_to_deg(sv: float) -> float:
-    return 180.0 - sv if ARM1_REVERSED else sv
-
-def arm1_deg_to_servo(deg: float) -> float:
-    return 180.0 - deg if ARM1_REVERSED else deg
-
-def arm2_servo_to_deg(sv: float) -> float:
-    return 90.0 - sv if ARM2_REVERSED else sv - 90.0
-
-def arm2_deg_to_servo(deg: float) -> float:
-    return 90.0 - deg if ARM2_REVERSED else deg + 90.0
-
-def py_compute_fk(rail_cm: float, base_deg: float, arm1_sv: float, arm2_sv: float):
+def py_compute_fk(rail_cm: float, base_deg: float, t1_deg: float, t2_deg: float):
     rail_mm = float(rail_cm) * 10.0
     base_d  = float(base_deg)
-    t1_deg  = arm1_servo_to_deg(float(arm1_sv))
-    t2_deg  = arm2_servo_to_deg(float(arm2_sv))
+    t1_deg  = float(t1_deg)
+    t2_deg  = float(t2_deg)
 
     t_base = math.radians(base_d)
     t1     = math.radians(t1_deg)
@@ -436,14 +459,13 @@ def py_compute_fk(rail_cm: float, base_deg: float, arm1_sv: float, arm2_sv: floa
     R = L1_MM * math.cos(t1) + L2_MM * math.cos(t2) + L_WRIST_MM
     X = rail_mm + R * math.cos(t_base)
     Y = R * math.sin(t_base)
-    Z = L0_MM + L1_MM * math.sin(t1) - L2_MM * Math.sin(t2) - L_DROP_MM
+    Z = L0_MM + L1_MM * math.sin(t1) - L2_MM * math.sin(t2) - L_DROP_MM
 
     return {
         "rail_mm": rail_mm,
         "base_deg": base_d,
         "t1_deg": t1_deg,
         "t2_deg": t2_deg,
-        "elbow_slider_deg": float(arm2_sv),
         "R": R,
         "X": X,
         "Y": Y,
@@ -494,13 +516,11 @@ def py_solve_ik(target_x: float, target_y: float, target_z: float, orthogonal_mo
     t2_deg = math.degrees(t2_rad)
     internal_deg = 180.0 - (t1_deg + t2_deg)
 
-    servo1 = arm1_deg_to_servo(t1_deg)
-    servo2 = arm2_deg_to_servo(t2_deg)
-
-    if servo1 < float(arm1_min) or servo1 > float(arm1_max):
-        return {"ok": False, "msg": f"Shoulder Limit ({servo1:.0f}°)"}
-    if servo2 < float(arm2_min) or servo2 > float(arm2_max):
-        return {"ok": False, "msg": f"Elbow Limit ({servo2:.0f}°)"}
+    # limits arrive already converted to kinematic degrees
+    if t1_deg < float(arm1_min) or t1_deg > float(arm1_max):
+        return {"ok": False, "msg": f"Shoulder Limit ({t1_deg:.0f}°)"}
+    if t2_deg < float(arm2_min) or t2_deg > float(arm2_max):
+        return {"ok": False, "msg": f"Elbow Limit ({t2_deg:.0f}°)"}
     if internal_deg < 35.0 or internal_deg > 170.0:
         return {"ok": False, "msg": "Singularity Guard"}
 
@@ -509,12 +529,12 @@ def py_solve_ik(target_x: float, target_y: float, target_z: float, orthogonal_mo
         "msg": "REACHABLE",
         "rail_cm": round(x_rail / 10.0, 1),
         "base_deg": round(base_deg, 1),
-        "t1_deg": round(servo1, 1),
-        "elbow_slider_deg": round(servo2, 1)
+        "t1_deg": round(t1_deg, 1),
+        "t2_deg": round(t2_deg, 1)
     }
 
-def py_compute_fk_json(rail_cm, base_deg, arm1_sv, arm2_sv):
-    return json.dumps(py_compute_fk(rail_cm, base_deg, arm1_sv, arm2_sv))
+def py_compute_fk_json(rail_cm, base_deg, t1_deg, t2_deg):
+    return json.dumps(py_compute_fk(rail_cm, base_deg, t1_deg, t2_deg))
 
 def py_solve_ik_json(tx, ty, tz, ortho, cur_rail, a1min, a1max, a2min, a2max):
     return json.dumps(py_solve_ik(tx, ty, tz, ortho, cur_rail, a1min, a1max, a2min, a2max))
@@ -539,6 +559,32 @@ if badge:
 
     const KEYS = ['RAIL', 'BASE', 'ARM1', 'ARM2', 'G_ROT', 'G_JAW'];
     const SERVO_KEYS = ['BASE', 'ARM1', 'ARM2', 'G_ROT', 'G_JAW'];
+
+    // ---- Joint angle calibration: kinematic angle = m * servo + b ----
+    // Sliders and commands stay in SERVO degrees. FK, IK and the drawings use the kinematic angle.
+    const CAL_KEYS = ['BASE', 'ARM1', 'ARM2'];
+    const CAL_DEFAULTS = {
+      BASE: { m:  1, b:   0 },   // base angle from the +X rail axis
+      ARM1: { m: -1, b: 180 },   // shoulder, up from horizontal
+      ARM2: { m: -1, b:  90 }    // forearm, from horizontal (+ = pointing DOWN)
+    };
+    let CAL = JSON.parse(JSON.stringify(CAL_DEFAULTS));
+    try {
+      const saved = JSON.parse(localStorage.getItem('armJointCal') || 'null');
+      if (saved) for (const k of CAL_KEYS) {
+        if (saved[k] && isFinite(saved[k].m) && isFinite(saved[k].b) && +saved[k].m !== 0) {
+          CAL[k] = { m: +saved[k].m, b: +saved[k].b };
+        }
+      }
+    } catch (e) {}
+    function saveCal() { try { localStorage.setItem('armJointCal', JSON.stringify(CAL)); } catch (e) {} }
+    const servoToKin = (k, sv)  => CAL[k].m * sv + CAL[k].b;
+    const kinToServo = (k, deg) => (deg - CAL[k].b) / CAL[k].m;
+    function kinLimits(k) {   // slider range expressed in kinematic degrees
+      const sl = document.getElementById('slider-' + k);
+      const a = servoToKin(k, parseFloat(sl.min)), b = servoToKin(k, parseFloat(sl.max));
+      return [Math.min(a, b), Math.max(a, b)];
+    }
     let sliderLive = false;
 
     const BLE_SERVICE = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
@@ -590,6 +636,10 @@ if badge:
     });
 
     function handleIncomingBLELine(msg) {
+      if (msg === 'OK RAIL_HOME') {            // homing finished: ESP32 set 0 at the end stop
+        document.getElementById('slider-RAIL').value = 0;
+        updateSlidersOnly(false);
+      }
       if (msg.startsWith('RAIL ')) {
         const mPos = msg.match(/pos_cm=([-\d.]+)/);
         const mTgt = msg.match(/target_cm=([-\d.]+)/);
@@ -674,14 +724,14 @@ if badge:
       }
     });
 
-    async function sendDataToESP32(data) {
+    async function sendDataToESP32(data, quiet = false) {
       const cleanData = data.trim();
       txPreview.textContent = cleanData;
       if (bleRx) {
         bleQueue = bleQueue.then(async () => {
           try {
             await bleRx.writeValueWithoutResponse(new TextEncoder().encode(cleanData + "\n"));
-            logToTerminal(`[TX] ${cleanData}`, "text-slate-200");
+            if (!quiet) logToTerminal(`[TX] ${cleanData}`, "text-slate-200");
           } catch (error) {
             logToTerminal(`[ERROR] BLE write failed: ${error.message}`, "text-rose-400");
           }
@@ -747,10 +797,15 @@ if badge:
       const arm1_sv  = parseFloat(document.getElementById('slider-ARM1').value);
       const arm2_sv  = parseFloat(document.getElementById('slider-ARM2').value);
 
+      // servo degrees -> kinematic degrees (see Joint Angle Calibration)
+      const base_k = servoToKin('BASE', base_deg);
+      const t1_k   = servoToKin('ARM1', arm1_sv);
+      const t2_k   = servoToKin('ARM2', arm2_sv);
+
       // JSON parsing bypasses Pyodide FFI proxy bugs
       if (typeof window.py_compute_fk_json === 'function') {
         try {
-          return JSON.parse(window.py_compute_fk_json(rail_cm, base_deg, arm1_sv, arm2_sv));
+          return JSON.parse(window.py_compute_fk_json(rail_cm, base_k, t1_k, t2_k));
         } catch (e) {
           console.error("PyScript JSON parse error:", e);
         }
@@ -758,30 +813,30 @@ if badge:
 
       // JS Fallback
       const rail_mm = rail_cm * 10.0;
-      const t1_deg  = 180.0 - arm1_sv;
-      const t2_deg  = 90.0 - arm2_sv;
-      const t_base  = base_deg * Math.PI / 180.0;
+      const t1_deg  = t1_k;
+      const t2_deg  = t2_k;
+      const t_base  = base_k * Math.PI / 180.0;
       const t1      = t1_deg * Math.PI / 180.0;
       const t2      = t2_deg * Math.PI / 180.0;
       const R = L1_MM * Math.cos(t1) + L2_MM * Math.cos(t2) + L_WRIST_MM;
       const X = rail_mm + R * Math.cos(t_base);
       const Y = R * Math.sin(t_base);
       const Z = L0_MM + L1_MM * Math.sin(t1) - L2_MM * Math.sin(t2) - L_DROP_MM;
-      return { rail_mm, base_deg, t1_deg, t2_deg, elbow_slider_deg: arm2_sv, R, X, Y, Z };
+      return { rail_mm, base_deg: base_k, t1_deg, t2_deg, R, X, Y, Z };
     }
 
     function solveIK(targetX, targetY, targetZ, orthogonalMode) {
       const curRail = parseFloat(document.getElementById('slider-RAIL').value);
-      const sl1 = document.getElementById('slider-ARM1');
-      const sl2 = document.getElementById('slider-ARM2');
+      const [a1min, a1max] = kinLimits('ARM1');
+      const [a2min, a2max] = kinLimits('ARM2');
 
       if (typeof window.py_solve_ik_json === 'function') {
         try {
           return JSON.parse(window.py_solve_ik_json(
             targetX, targetY, targetZ, orthogonalMode,
             curRail,
-            parseFloat(sl1.min), parseFloat(sl1.max),
-            parseFloat(sl2.min), parseFloat(sl2.max)
+            a1min, a1max,
+            a2min, a2max
           ));
         } catch (e) {
           console.error("PyScript JSON parse error:", e);
@@ -1056,13 +1111,25 @@ if badge:
         return;
       }
 
+      // kinematic angles -> servo angles
+      const svBase = kinToServo('BASE', res.base_deg);
+      const svArm1 = kinToServo('ARM1', res.t1_deg);
+      const svArm2 = kinToServo('ARM2', res.t2_deg);
+      const slB = document.getElementById('slider-BASE');
+      if (svBase < parseFloat(slB.min) - 0.05 || svBase > parseFloat(slB.max) + 0.05) {
+        ikStatusBadge.textContent = `Base Limit (${svBase.toFixed(0)}°)`;
+        ikStatusBadge.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30';
+        logToTerminal(`[PYTHON IK ENGINE] Base servo would need ${svBase.toFixed(1)}° (out of range)`, "text-rose-400");
+        return;
+      }
+
       ikStatusBadge.textContent = 'REACHABLE';
       ikStatusBadge.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
 
       document.getElementById('slider-RAIL').value = res.rail_cm.toFixed(1);
-      document.getElementById('slider-BASE').value = res.base_deg.toFixed(1);
-      document.getElementById('slider-ARM1').value = res.t1_deg.toFixed(1);
-      document.getElementById('slider-ARM2').value = res.elbow_slider_deg.toFixed(1);
+      slB.value = svBase.toFixed(1);
+      document.getElementById('slider-ARM1').value = svArm1.toFixed(1);
+      document.getElementById('slider-ARM2').value = svArm2.toFixed(1);
 
       updateSlidersOnly(false);
       logToTerminal(`[PYTHON IK SOLVED] Transmitting target pose to ESP32...`, "text-amber-300");
@@ -1185,6 +1252,228 @@ if badge:
       sl.value = next;
       updateSlidersOnly(true, k);
     });
+
+    // ---- Joint Angle Calibration UI ----
+    (function buildCalUI() {
+      const rows = document.getElementById('calRows');
+      const inp = 'w-16 px-1.5 py-1 rounded bg-slate-900 border border-slate-700 mono text-xs text-white text-right focus:border-sky-500 outline-none';
+      const btn = 'px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-white font-semibold text-[11px] border border-slate-700 transition';
+      const defPts = { BASE: [60, 120], ARM1: [60, 120], ARM2: [60, 120] };
+
+      rows.innerHTML = CAL_KEYS.map(k => `
+        <div class="rounded-lg border border-slate-800 bg-slate-900/60 p-3 space-y-2">
+          <div class="flex flex-wrap items-center gap-3">
+            <span class="text-xs font-bold text-white w-12">${k}</span>
+            <label class="text-[11px] text-slate-400 flex items-center gap-1">m <input id="cal-${k}-m" type="number" step="0.01" class="${inp}"></label>
+            <label class="text-[11px] text-slate-400 flex items-center gap-1">b <input id="cal-${k}-b" type="number" step="0.1" class="${inp}"></label>
+            <span id="cal-${k}-fx" class="mono text-[11px] text-sky-300"></span>
+          </div>
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span class="text-[11px] text-slate-400 w-12">Point A</span>
+            <label class="text-[11px] text-slate-400 flex items-center gap-1">servo&deg; <input id="cal-${k}-sA" type="number" step="1" value="${defPts[k][0]}" class="${inp}"></label>
+            <button id="cal-${k}-goA" type="button" class="${btn}">Go A</button>
+            <label class="text-[11px] text-slate-400 flex items-center gap-1">actual&deg; <input id="cal-${k}-kA" type="number" step="0.5" class="${inp}"></label>
+          </div>
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span class="text-[11px] text-slate-400 w-12">Point B</span>
+            <label class="text-[11px] text-slate-400 flex items-center gap-1">servo&deg; <input id="cal-${k}-sB" type="number" step="1" value="${defPts[k][1]}" class="${inp}"></label>
+            <button id="cal-${k}-goB" type="button" class="${btn}">Go B</button>
+            <label class="text-[11px] text-slate-400 flex items-center gap-1">actual&deg; <input id="cal-${k}-kB" type="number" step="0.5" class="${inp}"></label>
+            <button id="cal-${k}-calc" type="button" class="px-2.5 py-1 rounded bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 font-bold text-[11px] uppercase tracking-wider transition">Compute</button>
+          </div>
+        </div>`).join('');
+
+      const $ = id => document.getElementById(id);
+
+      function refreshCal() {
+        for (const k of CAL_KEYS) {
+          $(`cal-${k}-m`).value = +CAL[k].m.toFixed(4);
+          $(`cal-${k}-b`).value = +CAL[k].b.toFixed(3);
+          const m = CAL[k].m, b = CAL[k].b;
+          $(`cal-${k}-fx`).textContent = `angle = ${m.toFixed(3)} × servo ${b >= 0 ? '+' : '−'} ${Math.abs(b).toFixed(2)}`;
+        }
+        updateSlidersOnly(false);   // refresh FK readouts
+        if (window.refreshLimitReadout) window.refreshLimitReadout();
+      }
+
+      async function goTo(k, which) {
+        const sl = $('slider-' + k);
+        const inputEl = $(`cal-${k}-s${which}`);
+        const v = parseFloat(inputEl.value);
+        if (!isFinite(v)) return;
+        sl.value = v;                    // browser clamps to the slider's range
+        inputEl.value = sl.value;        // show the value actually sent
+        updateSlidersOnly(false);
+        await sendDataToESP32(`${k}:${parseFloat(sl.value)}`);
+      }
+
+      for (const k of CAL_KEYS) {
+        for (const f of ['m', 'b']) {
+          $(`cal-${k}-${f}`).addEventListener('change', () => {
+            const m = parseFloat($(`cal-${k}-m`).value), b = parseFloat($(`cal-${k}-b`).value);
+            if (isFinite(m) && isFinite(b) && m !== 0) { CAL[k] = { m, b }; saveCal(); }
+            refreshCal();
+          });
+        }
+        $(`cal-${k}-goA`).addEventListener('click', () => goTo(k, 'A'));
+        $(`cal-${k}-goB`).addEventListener('click', () => goTo(k, 'B'));
+        $(`cal-${k}-calc`).addEventListener('click', () => {
+          const sA = parseFloat($(`cal-${k}-sA`).value), sB = parseFloat($(`cal-${k}-sB`).value);
+          const kA = parseFloat($(`cal-${k}-kA`).value), kB = parseFloat($(`cal-${k}-kB`).value);
+          if (![sA, sB, kA, kB].every(isFinite) || sA === sB || kA === kB) {
+            logToTerminal(`[CAL] ${k}: need two different servo angles and two different measured angles.`, "text-rose-400");
+            return;
+          }
+          const m = (kB - kA) / (sB - sA);
+          CAL[k] = { m, b: kA - m * sA };
+          saveCal();
+          refreshCal();
+          logToTerminal(`[CAL] ${k}: angle = ${CAL[k].m.toFixed(3)} × servo + ${CAL[k].b.toFixed(2)}`, "text-amber-300");
+        });
+      }
+
+      $('btnCalReset').addEventListener('click', () => {
+        CAL = JSON.parse(JSON.stringify(CAL_DEFAULTS));
+        saveCal();
+        refreshCal();
+        logToTerminal('[CAL] Reset to default mapping.', "text-amber-300");
+      });
+
+      refreshCal();
+    })();
+
+    // ---- Rail jog + home ----
+    (function railJogUI() {
+      let timer = null;
+      const pwm = () => Math.min(255, Math.max(20, parseInt(document.getElementById('railJogPwm').value, 10) || 120));
+      function stop(send = true) {
+        if (timer) {
+          clearInterval(timer); timer = null;
+          if (send) sendDataToESP32('RAIL_JOG:0');
+        }
+      }
+      function start(dir) {
+        stop(false);
+        const tick = () => sendDataToESP32(`RAIL_JOG:${dir * pwm()}`, true);
+        tick();
+        timer = setInterval(tick, 100);
+      }
+      for (const [id, dir] of [['btnJogNeg', -1], ['btnJogPos', 1]]) {
+        const b = document.getElementById(id);
+        b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); start(dir); });
+        ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => b.addEventListener(ev, () => stop()));
+      }
+      window.addEventListener('blur', () => stop());
+      document.getElementById('btnRailHome').addEventListener('click', async () => {
+        logToTerminal('[RAIL] Homing toward the end stop...', 'text-amber-300');
+        await sendDataToESP32('RAIL_HOME:0');
+      });
+    })();
+
+    document.getElementById('btnRailTest').addEventListener('click', async () => {
+      logToTerminal('[RAIL] Direction test: short + pulse...', 'text-amber-300');
+      await sendDataToESP32('RAIL_TEST:0');
+    });
+    document.getElementById('btnRailCounts').addEventListener('click', () => sendDataToESP32('RAIL_COUNTS:0'));
+
+    // ---- Servo angle limits (servo degrees) ----
+    (function limitsUI() {
+      const LIM_KEYS = ['BASE', 'ARM1', 'ARM2', 'G_ROT', 'G_JAW'];
+      const $ = id => document.getElementById(id);
+      const inp = 'w-16 px-1.5 py-1 rounded bg-slate-900 border border-slate-700 mono text-xs text-white text-right focus:border-sky-500 outline-none';
+
+      const DEF = {};
+      LIM_KEYS.forEach(k => { const sl = $('slider-' + k); DEF[k] = { min: parseFloat(sl.min), max: parseFloat(sl.max) }; });
+      let LIM = JSON.parse(JSON.stringify(DEF));
+      try {
+        const saved = JSON.parse(localStorage.getItem('armJointLimits') || 'null');
+        if (saved) LIM_KEYS.forEach(k => {
+          const v = saved[k];
+          if (v && isFinite(v.min) && isFinite(v.max) && v.min >= 0 && v.max <= 180 && v.max - v.min >= 5) {
+            LIM[k] = { min: +v.min, max: +v.max };
+          }
+        });
+      } catch (e) {}
+      function save() { try { localStorage.setItem('armJointLimits', JSON.stringify(LIM)); } catch (e) {} }
+
+      const snap = (k, v) => { const st = parseFloat($('slider-' + k).step) || 1; return Math.round(v / st) * st; };
+      const fmt = v => +v.toFixed(1);
+
+      $('limRows').innerHTML = LIM_KEYS.map(k => `
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2">
+          <span class="text-xs font-bold text-white w-12">${k}</span>
+          <label class="text-[11px] text-slate-400 flex items-center gap-1">min&deg; <input id="lim-${k}-min" type="number" min="0" max="180" step="${$('slider-' + k).step}" class="${inp}"></label>
+          <label class="text-[11px] text-slate-400 flex items-center gap-1">max&deg; <input id="lim-${k}-max" type="number" min="0" max="180" step="${$('slider-' + k).step}" class="${inp}"></label>
+          <span id="lim-${k}-act" class="mono text-[11px] text-slate-400"></span>
+        </div>`).join('');
+
+      function readout(k) {
+        const el = $(`lim-${k}-act`);
+        if (!el) return;
+        if (typeof CAL === 'undefined' || !CAL[k]) { el.textContent = ''; return; }
+        const a = servoToKin(k, LIM[k].min), b = servoToKin(k, LIM[k].max);
+        el.textContent = `= ${fmt(Math.min(a, b))}° to ${fmt(Math.max(a, b))}° real angle`;
+      }
+      window.refreshLimitReadout = () => LIM_KEYS.forEach(readout);
+
+      function show(k) {
+        $(`lim-${k}-min`).value = fmt(LIM[k].min);
+        $(`lim-${k}-max`).value = fmt(LIM[k].max);
+        readout(k);
+      }
+
+      function applyLimit(k) {
+        const sl = $('slider-' + k), num = $('num-' + k);
+        const { min, max } = LIM[k];
+        const before = parseFloat(sl.value);                 // read before the browser auto-adjusts it
+        sl.min = min; sl.max = max; num.min = min; num.max = max;
+        const after = Math.min(max, Math.max(min, before));
+        if (after !== before) {
+          sl.value = after;
+          logToTerminal(`[LIMIT] ${k} slider moved ${fmt(before)} -> ${fmt(after)}. Press Apply to move the arm there.`, "text-amber-300");
+        }
+        const card = sl.closest('.card-panel');
+        const code = card && card.querySelector('code');
+        if (code) code.textContent = `${k}:[${fmt(min)}-${fmt(max)}]`;
+        const spans = sl.parentElement.querySelectorAll('div.flex.justify-between > span');
+        if (spans.length === 3) {
+          spans[0].innerHTML = `${fmt(min)}&deg;`;
+          spans[1].innerHTML = `${fmt((min + max) / 2)}&deg;`;
+          spans[2].innerHTML = `${fmt(max)}&deg;`;
+        }
+        updateSlidersOnly(false);
+      }
+
+      function onEdit(k) {
+        let lo = parseFloat($(`lim-${k}-min`).value), hi = parseFloat($(`lim-${k}-max`).value);
+        if (!isFinite(lo) || !isFinite(hi)) { show(k); return; }
+        lo = snap(k, Math.max(0, lo));
+        hi = snap(k, Math.min(180, hi));
+        if (hi - lo < 5) {
+          logToTerminal(`[LIMIT] ${k}: min and max must be at least 5° apart.`, "text-rose-400");
+          show(k);
+          return;
+        }
+        LIM[k] = { min: lo, max: hi };
+        save();
+        applyLimit(k);
+        show(k);
+        logToTerminal(`[LIMIT] ${k}: ${fmt(lo)}° to ${fmt(hi)}° servo.`, "text-amber-300");
+      }
+
+      LIM_KEYS.forEach(k => {
+        ['min', 'max'].forEach(f => $(`lim-${k}-${f}`).addEventListener('change', () => onEdit(k)));
+        applyLimit(k);
+        show(k);
+      });
+
+      $('btnLimReset').addEventListener('click', () => {
+        LIM = JSON.parse(JSON.stringify(DEF));
+        save();
+        LIM_KEYS.forEach(k => { applyLimit(k); show(k); });
+        logToTerminal('[LIMIT] Reset to default limits.', "text-amber-300");
+      });
+    })();
 
   </script>
 </body>
