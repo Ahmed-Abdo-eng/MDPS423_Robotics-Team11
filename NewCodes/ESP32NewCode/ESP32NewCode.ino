@@ -54,11 +54,11 @@ constexpr char TX_CHAR_UUID[] = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";  // ESP3
 constexpr size_t MAX_COMMAND_LENGTH = 80;
 
 // Servo pins (output-capable, not boot-strapping, not used elsewhere)
-constexpr int SERVO_PIN_BASE  = 13;
-constexpr int SERVO_PIN_ARM1  = 14;
-constexpr int SERVO_PIN_ARM2  = 16;
-constexpr int SERVO_PIN_G_ROT = 17;
-constexpr int SERVO_PIN_G_JAW = 18;
+constexpr int SERVO_PIN_BASE  = 32;
+constexpr int SERVO_PIN_ARM1  = 22;
+constexpr int SERVO_PIN_ARM2  = 26;
+constexpr int SERVO_PIN_G_ROT = 12;
+constexpr int SERVO_PIN_G_JAW = 13;
 
 // Servo PWM: 50 Hz, 14-bit -> 16384 ticks per 20 ms frame
 constexpr uint32_t SERVO_PWM_HZ   = 50;
@@ -95,7 +95,7 @@ constexpr uint32_t RAIL_PERIOD_MS = 10;     // control loop, 100 Hz
 
 // Manual jog / auto-home
 constexpr uint32_t JOG_TIMEOUT_MS    = 300;    // jog stops if no RAIL_JOG arrives for this long
-constexpr int      HOME_DUTY         = 700;    // 0..1000, driven toward 0 while homing (raise if it stalls early)
+constexpr int      HOME_DUTY         = 1000;    // 0..1000, driven toward 0 while homing (raise if it stalls early)
 constexpr int32_t  HOME_STALL_COUNTS = 5;      // moved less than this ...
 constexpr uint32_t HOME_STALL_MS     = 400;    // ... for this long = end stop reached
 constexpr uint32_t HOME_TIMEOUT_MS   = 20000;  // give up (fault) if the end stop is never found
@@ -103,7 +103,7 @@ constexpr uint32_t HOME_TIMEOUT_MS   = 20000;  // give up (fault) if the end sto
 // Rail safety + direction self-test
 constexpr float    MAX_FOLLOW_ERR_MM = 40.0f;  // fault if the rail strays from its setpoint by more than this
 constexpr float    LIMIT_MARGIN_MM   = 30.0f;  // fault if position leaves 0..RAIL_LENGTH by more than this
-constexpr int      TEST_DUTY         = 700;    // 0..1000, RAIL_TEST pulse strength
+constexpr int      TEST_DUTY         = 1000;    // 0..1000, RAIL_TEST pulse strength
 constexpr uint32_t TEST_MS           = 250;    // RAIL_TEST pulse length
 constexpr int32_t  TEST_MIN_COUNTS   = 10;     // less movement than this = encoder not seen
 constexpr int      DIR_CHECK_DUTY    = 250;    // wrong-direction check runs while |drive| >= this (0..1000)
