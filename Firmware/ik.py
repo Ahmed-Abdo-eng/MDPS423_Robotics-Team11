@@ -1,13 +1,14 @@
 import numpy as np
-from fwd import fk, pose, L2, L3, L4, L5, L6   # FK and link lengths come from fwd.py
+from fwd import fk, pose, L2, L3, L4, L5, L6
+from safety import intrudes
 
-RAIL_D = 835.0                      # rail length d (d1 range is 0..RAIL_D)
+RAIL_D = 835                     # rail length d (d1 range is 0..RAIL_D)
 
 # servo limits in degrees
-LIM_TH2 = (0.0, 180.0)              # measured from rail axis, 0 = out of page, 90 = along rail, 180 = into page
-LIM_TH3 = (45.0, 90.0)              # measured from horizontal arm1
-LIM_TH4 = (0.0, 45.0)               # measured from horizontal and reversed arm2
-LIM_TH6 = (-180, 180.0)           # set to your wrist servo range 
+LIM_TH2 = (0.0, 180.0)
+LIM_TH3 = (45.0, 90.0)              # measured from horizontal
+LIM_TH4 = (0.0, 45.0)               # measured from horizontal
+LIM_TH6 = (-180.0, 180.0)           # set to your wrist servo range
 
 
 class IKError(Exception):
@@ -23,34 +24,22 @@ def in_lim(v, lim, tol=1e-6):
     return lim[0] - tol <= v <= lim[1] + tol
 
 
-def ik(x, y, z, psi, prefer=None):
-    """
-    Target tip position (x, y, z) and tool yaw psi in degrees.
-    prefer: optional (th3, th4) in degrees, used to pick between two valid elbows.
-    Returns dict of d1, th2, th3, th4, th6 (angles in degrees).
-    """
-    if x < 0:
-        raise IKError("x < 0: needs negative yaw, outside the workspace")
+def arm_intrudes(d1, th2, th3, th4):
+    """True if the arm in this pose enters the rail no-go zone (angles in degrees)."""
+    return bool(intrudes(d1, th2, th3, th4, RAIL_D))
 
-    # Step 1: slider and yaw
-    d1 = min(x, RAIL_D)
-    delta = max(x - d1, 0.0)
-    th2 = np.degrees(np.arctan2(delta, y))      # 0 if y>0 on the rail, 180 if y<0
-    r = np.hypot(delta, y)
-    if not in_lim(th2, LIM_TH2):
-        raise IKError(f"th2 = {th2:.1f} deg outside limits")
 
-    # Step 2: planar part (position analysis)
+def planar(r, z):
+    """Elbow solutions inside the th3/th4 limits. Returns (list of (th3, th4) in deg, reason)."""
     rp = r - L5
     zp = z - L2 + L6
     R = np.hypot(rp, zp)
     if R < 1e-9:
-        raise IKError("target is on the pitch axis, th3/th4 undefined")
+        return [], "reach"
     K = (rp**2 + zp**2 + L4**2 - L3**2) / (2 * L4)
     c = K / R
     if abs(c) > 1:
-        raise IKError("out of reach (|K/R| > 1)")
-
+        return [], "reach"
     delta_ang = np.arctan2(zp, rp)
     sols = []
     for s in (+1, -1):
@@ -60,19 +49,57 @@ def ik(x, y, z, psi, prefer=None):
         th4d = wrap_deg(np.degrees(th4))
         if in_lim(th3d, LIM_TH3) and in_lim(th4d, LIM_TH4):
             sols.append((th3d, th4d))
-    if not sols:
+    return (sols, "") if sols else ([], "limits")
+
+
+def ik(x, y, z, psi, prefer=None, n_scan=200):
+    """
+    Target tip position (x, y, z) and tool yaw psi in degrees.
+    The slider goes under the target first. If that fails (out of reach, limits, or the arm would
+    cross the rail zone), the slider is moved toward x = 0 in n_scan steps and the yaw takes up
+    the difference, using the first slider position that gives a valid, rail-safe solution.
+    prefer: optional (th3, th4) in degrees to pick between two valid elbows.
+    """
+    if x < 0:
+        raise IKError("x < 0: needs negative yaw, outside the workspace")
+
+    d_first = min(x, RAIL_D)
+    candidates = [d_first] + list(np.linspace(d_first, 0.0, n_scan)[1:])
+    why = set()
+
+    for d1 in candidates:
+        delta = max(x - d1, 0.0)
+        th2 = float(np.degrees(np.arctan2(delta, y)))      # 0 if y>0 on the rail, 180 if y<0
+        if not in_lim(th2, LIM_TH2):
+            why.add("yaw")
+            continue
+        r = float(np.hypot(delta, y))
+        sols, w = planar(r, z)
+        if not sols:
+            why.add(w)
+            continue
+        th6 = wrap_deg(-th2 - psi)
+        if not in_lim(th6, LIM_TH6):
+            why.add("wrist")
+            continue
+        free = [s for s in sols if not arm_intrudes(d1, th2, s[0], s[1])]
+        if not free:
+            why.add("rail")
+            continue
+        if prefer is not None and len(free) > 1:
+            free.sort(key=lambda t: abs(t[0] - prefer[0]) + abs(t[1] - prefer[1]))
+        th3d, th4d = free[0]
+        return dict(d1=float(d1), th2=th2, th3=th3d, th4=th4d, th6=th6)
+
+    if "rail" in why:
+        raise IKError("reachable, but every solution crosses the rail no-go zone")
+    if "limits" in why:
         raise IKError("reachable, but both elbows violate th3/th4 limits")
-
-    if prefer is not None and len(sols) > 1:
-        sols.sort(key=lambda t: abs(t[0] - prefer[0]) + abs(t[1] - prefer[1]))
-    th3d, th4d = sols[0]
-
-    # Step 3: wrist
-    th6 = wrap_deg(-th2 - psi)
-    if not in_lim(th6, LIM_TH6):
-        raise IKError(f"th6 = {th6:.1f} deg outside limits")
-
-    return dict(d1=d1, th2=th2, th3=th3d, th4=th4d, th6=th6)
+    if "wrist" in why:
+        raise IKError("th6 outside the wrist limits")
+    if "yaw" in why:
+        raise IKError("th2 outside the yaw limits")
+    raise IKError("out of reach")
 
 
 def round_trip(q, label):
@@ -96,8 +123,10 @@ if __name__ == "__main__":
     round_trip((120.0, 0.0, 60.0, 20.0, -10.0), "Case 1: on the rail")
     round_trip((RAIL_D, 35.0, 70.0, 10.0, 25.0), "Case 2: past the rail end")
     round_trip((150.0, 180.0, 55.0, 30.0, 0.0), "Behind the rail")
-    for tgt in [(-10, 100, 0, 0), (100, 1000, 0, 0)]:
+
+    # a target low over the rail: must be rejected, not solved through the rail zone
+    for tgt in [(150.0, 0.0, 10.0, 0.0), (-10, 100, 0, 0), (100, 1000, 0, 0)]:
         try:
-            ik(*tgt)
+            print(tgt, "->", ik(*tgt))
         except IKError as e:
             print(f"target {tgt}: {e}")

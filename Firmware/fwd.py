@@ -1,7 +1,7 @@
 import numpy as np
 
 # link lengths (same unit as d1). Edit here only; IK imports them.
-L2, L3, L4, L5, L6 = 50.0, 120.0, 100.0, 60.0, 80.0
+L2, L3, L4, L5, L6 = 100.0, 150.0, 150.0, 20.0, 80.0
 
 
 def dh(theta, d, a, alpha):
@@ -42,6 +42,6 @@ def pose(T):
 
 if __name__ == "__main__":
     np.set_printoptions(precision=3, suppress=True)
-    T = fk(30.0, 40.0, 60.0, 20.0, 15.0)
+    T = fk(0, 0, 90, 0, 0) #d1 rail, th2 base, th3 arm1, th4 arm2, th6 wrist
     print(T)
     print(pose(T))
