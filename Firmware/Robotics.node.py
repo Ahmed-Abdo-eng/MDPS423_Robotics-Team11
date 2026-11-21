@@ -1,48 +1,274 @@
 import json
+import math
+import queue
 import socket
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import numpy as np
 
 from fwd import fk, pose          # forward kinematics
 from ik import ik, IKError        # inverse kinematics
 
-HOST, PORT = "127.0.0.1", 5005    # CV script connects here (use "0.0.0.0" for another PC)
+HOST, PORT = "127.0.0.1", 5005            # CV script connects here (use "0.0.0.0" for another PC)
+GUI_HOST, GUI_PORT = "127.0.0.1", 8765    # browser GUI: open http://127.0.0.1:8765/
+GUI_HTML = Path(__file__).with_name("Arm_Dashboard.html")
+STREAM_HZ = 50                            # orientation updates pushed to the GUI
+
 POS_TOL = 1.0                     # mm, max allowed FK(IK) position error
 YAW_TOL = 1.0                     # deg
+V_MAX = 100.0                     # mm/s    tip speed limit
+A_MAX = 200.0                     # mm/s^2  tip acceleration limit
+YAW_MM_PER_DEG = 1.0              # yaw-only moves: 1 deg counts as this much path length
 
-# last commanded pitch pair; used to choose between two valid elbows
-last = {"th3": 60.0, "th4": 20.0}
+JOINTS = ("d1", "th2", "th3", "th4", "th6")
+
+# Pose the arm physically starts in. SET THIS to the real resting pose (node joint frame):
+# the first time you switch "Stream to ESP" on, the arm is commanded to exactly this pose.
+START = {"d1": 0.0, "th2": 90.0, "th3": 90.0, "th4": 0.0, "th6": 90.0}
+
+# node joint -> GUI joint:  gui_value = scale * node_value + offset
+# GUI units: RAIL in cm; BASE/ARM1/ARM2 in kinematic degrees (the GUI calibration turns
+# them into servo degrees); G_ROT in servo degrees. Check the th3/th4/th6 conventions!
+GUI_MAP = {
+    "RAIL":  ("d1",  0.1, 0.0),
+    "BASE":  ("th2", 1.0, 0.0),
+    "ARM1":  ("th3", 1.0, 0.0),
+    "ARM2":  ("th4", 1.0, 0.0),
+    "G_ROT": ("th6", 1.0, 0.0),
+}
 
 
-def send_to_robot(sol):
-    """Placeholder: later send d1, th2, th3, th4, th6 to the ESP/STM32 (Bluetooth/UART)."""
-    print("  -> robot:", {k: round(float(v), 2) for k, v in sol.items()})
+class VelocityProfile:
+    """Trapezoidal tip-speed profile along the path (triangular if the move is short)."""
+
+    def __init__(self, length, vmax=V_MAX, amax=A_MAX):
+        self.L, self.a = length, amax
+        self.v = min(vmax, math.sqrt(amax * length))
+        self.ta = self.v / amax
+        self.tc = max(0.0, (length - self.v * self.ta) / self.v) if self.v > 0 else 0.0
+        self.T = 2 * self.ta + self.tc
+
+    def at(self, t):
+        """-> (distance travelled along the path, tip speed)"""
+        if t >= self.T:
+            return self.L, 0.0
+        if t < self.ta:
+            return 0.5 * self.a * t * t, self.a * t
+        if t < self.ta + self.tc:
+            return 0.5 * self.v * self.ta + self.v * (t - self.ta), self.v
+        td = self.T - t
+        return self.L - 0.5 * self.a * td * td, self.a * td
 
 
-def solve(msg):
-    """msg: {"x":..., "y":..., "z":..., "psi":...} in the world frame (mm, deg)."""
-    try:
-        x, y, z = float(msg["x"]), float(msg["y"]), float(msg["z"])
-        psi = float(msg.get("psi", 0.0))
-    except (KeyError, TypeError, ValueError):
-        return {"ok": False, "error": "need numeric x, y, z (psi optional)"}
+def plan_path(p0, psi0, p1, psi1):
+    """PLACEHOLDER trajectory planner (straight line, yaw the short way round).
+    Swap in the real planner here. Returns (length_mm, f), f(s) -> (xyz, yaw)."""
+    dpsi = (psi1 - psi0 + 180.0) % 360.0 - 180.0
+    L = max(float(np.linalg.norm(p1 - p0)), YAW_MM_PER_DEG * abs(dpsi))
 
-    try:
-        sol = ik(x, y, z, psi, prefer=(last["th3"], last["th4"]))
-    except IKError as e:
-        return {"ok": False, "error": str(e)}
+    def f(s):
+        u = 0.0 if L < 1e-9 else min(max(s / L, 0.0), 1.0)
+        return p0 + u * (p1 - p0), psi0 + u * dpsi
 
-    # sanity check: run the solution back through FK
-    p, psi_fk = pose(fk(sol["d1"], sol["th2"], sol["th3"], sol["th4"], sol["th6"]))
-    err_p = float(np.linalg.norm(p - np.array([x, y, z])))
-    err_psi = abs((psi - psi_fk + 180.0) % 360.0 - 180.0)
-    if err_p > POS_TOL or err_psi > YAW_TOL:
-        return {"ok": False,
-                "error": f"FK check failed (pos err {err_p:.2f}, yaw err {err_psi:.2f})"}
+    return L, f
 
-    last["th3"], last["th4"] = sol["th3"], sol["th4"]
-    send_to_robot(sol)            # trajectory planning will go between solve and send later
-    return {"ok": True, **{k: float(v) for k, v in sol.items()}}
+
+def fk_pose(j):
+    p, psi = pose(fk(*(j[k] for k in JOINTS)))
+    return np.asarray(p, float), float(psi)
+
+
+class Motion:
+    """Holds the commanded joint state and walks it along the active path."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.joints = dict(START)
+        self.tip, self.psi = fk_pose(self.joints)
+        self.jaw = None            # None = GUI does not touch the gripper jaw
+        self.job = None
+        self.target = None
+        self.status = "idle"
+        self.halted = False
+        self.speed = 0.0
+        self.seq = 0               # +1 per accepted target (lets clients tell a new move from a stale frame)
+
+    def command(self, msg):
+        """msg: {"x":..., "y":..., "z":..., "psi":...} world frame (mm, deg). Validates, then queues the move."""
+        try:
+            x, y, z = float(msg["x"]), float(msg["y"]), float(msg["z"])
+            psi = float(msg.get("psi", 0.0))
+        except (KeyError, TypeError, ValueError):
+            return {"ok": False, "error": "need numeric x, y, z (psi optional)"}
+
+        with self.lock:
+            if self.halted:
+                return {"ok": False, "error": "halted by E-stop (switch Stream on in the GUI to resume)"}
+            j0, p0, psi0 = dict(self.joints), self.tip.copy(), self.psi
+
+        try:
+            sol = ik(x, y, z, psi, prefer=(j0["th3"], j0["th4"]))
+        except IKError as e:
+            return {"ok": False, "error": str(e)}
+
+        # sanity check: run the solution back through FK
+        p, psi_fk = pose(fk(sol["d1"], sol["th2"], sol["th3"], sol["th4"], sol["th6"]))
+        err_p = float(np.linalg.norm(p - np.array([x, y, z])))
+        err_psi = abs((psi - psi_fk + 180.0) % 360.0 - 180.0)
+        if err_p > POS_TOL or err_psi > YAW_TOL:
+            return {"ok": False,
+                    "error": f"FK check failed (pos err {err_p:.2f}, yaw err {err_psi:.2f})"}
+
+        L, path = plan_path(p0, psi0, np.array([x, y, z]), psi)    # <- trajectory planner
+        prof = VelocityProfile(L)                                  # <- tip velocity profile
+        with self.lock:
+            self.job = {"path": path, "prof": prof, "sol": sol, "t0": time.monotonic()}
+            self.target = {"x": x, "y": y, "z": z, "psi": psi}
+            self.status = "moving"
+            self.seq += 1
+        return {"ok": True, **{k: float(v) for k, v in sol.items()}}
+
+    def tick(self):
+        with self.lock:
+            job = self.job
+            if job and not self.halted:
+                t = time.monotonic() - job["t0"]
+                s, v = job["prof"].at(t)
+                done = t >= job["prof"].T
+                try:
+                    if done:
+                        new = job["sol"]
+                    else:
+                        xyz, psi = job["path"](s)
+                        new = ik(*xyz, psi, prefer=(self.joints["th3"], self.joints["th4"]))
+                    self.joints = {k: float(new[k]) for k in JOINTS}
+                    self.tip, self.psi = fk_pose(self.joints)
+                    self.speed = 0.0 if done else v
+                    if done:
+                        self.job, self.status = None, "idle"
+                except IKError as e:
+                    self.job, self.speed = None, 0.0
+                    self.status = f"aborted: {e}"
+            return self.snapshot()
+
+    def estop(self):
+        with self.lock:
+            self.job, self.halted, self.speed, self.status = None, True, 0.0, "E-STOP"
+
+    def resume(self):
+        with self.lock:
+            if self.halted:
+                self.halted, self.status = False, "idle"
+
+    def snapshot(self):
+        gui = {g: round(sc * self.joints[n] + off, 3) for g, (n, sc, off) in GUI_MAP.items()}
+        gui["G_JAW"] = self.jaw
+        return {
+            "t": round(time.time(), 3),
+            "status": self.status,
+            "halted": self.halted,
+            "seq": self.seq,
+            "speed": round(self.speed, 2),
+            "joints": {k: round(v, 3) for k, v in self.joints.items()},
+            "gui": gui,
+            "tip": {"x": round(float(self.tip[0]), 2), "y": round(float(self.tip[1]), 2),
+                    "z": round(float(self.tip[2]), 2), "psi": round(self.psi, 2)},
+            "target": self.target,
+        }
+
+
+class Hub:
+    """Fan-out of the latest state to every connected GUI (slow clients just skip frames)."""
+
+    def __init__(self):
+        self.lock, self.clients = threading.Lock(), set()
+
+    def add(self):
+        q = queue.Queue(maxsize=2)
+        with self.lock:
+            self.clients.add(q)
+        return q
+
+    def remove(self, q):
+        with self.lock:
+            self.clients.discard(q)
+
+    def publish(self, data):
+        with self.lock:
+            qs = list(self.clients)
+        for q in qs:
+            try:
+                q.put_nowait(data)
+            except queue.Full:
+                try:
+                    q.get_nowait()
+                    q.put_nowait(data)
+                except (queue.Empty, queue.Full):
+                    pass
+
+
+motion, hub = Motion(), Hub()
+
+
+def stream_loop():
+    dt, nxt = 1.0 / STREAM_HZ, time.monotonic()
+    while True:
+        hub.publish(json.dumps(motion.tick()))
+        nxt += dt
+        time.sleep(max(0.0, nxt - time.monotonic()))
+
+
+class GuiHandler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _head(self, code, ctype="application/json", extra=()):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        for k, v in extra:
+            self.send_header(k, v)
+        self.end_headers()
+
+    def do_OPTIONS(self):
+        self._head(204)
+
+    def do_GET(self):
+        if self.path.startswith("/events"):                      # Server-Sent Events stream
+            self._head(200, "text/event-stream", [("Cache-Control", "no-cache")])
+            q = hub.add()
+            try:
+                while True:
+                    try:
+                        self.wfile.write(b"data: " + q.get(timeout=5).encode() + b"\n\n")
+                    except queue.Empty:
+                        self.wfile.write(b": keep-alive\n\n")
+                    self.wfile.flush()
+            except OSError:
+                pass
+            finally:
+                hub.remove(q)
+        elif self.path in ("/", "/index.html") and GUI_HTML.exists():
+            body = GUI_HTML.read_bytes()
+            self._head(200, "text/html; charset=utf-8", [("Content-Length", str(len(body)))])
+            self.wfile.write(body)
+        else:
+            self._head(404)
+
+    def do_POST(self):
+        if self.path == "/estop":
+            motion.estop()
+            print("E-STOP from GUI: motion halted")
+        elif self.path == "/resume":
+            motion.resume()
+        else:
+            return self._head(404)
+        self._head(200)
+        self.wfile.write(b'{"ok":true}')
 
 
 def handle_client(conn, addr):
@@ -61,7 +287,7 @@ def handle_client(conn, addr):
                 try:
                     msg = json.loads(line)
                     print("target:", msg)
-                    reply = solve(msg)
+                    reply = motion.command(msg)
                 except json.JSONDecodeError:
                     reply = {"ok": False, "error": "bad JSON"}
                 if not reply["ok"]:
@@ -71,6 +297,12 @@ def handle_client(conn, addr):
 
 
 def main():
+    threading.Thread(target=stream_loop, daemon=True).start()
+    gui = ThreadingHTTPServer((GUI_HOST, GUI_PORT), GuiHandler)
+    gui.daemon_threads = True
+    threading.Thread(target=gui.serve_forever, daemon=True).start()
+    print(f"GUI stream on http://{GUI_HOST}:{GUI_PORT}/  (serves {GUI_HTML.name} if present)")
+
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as srv:
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         srv.bind((HOST, PORT))
