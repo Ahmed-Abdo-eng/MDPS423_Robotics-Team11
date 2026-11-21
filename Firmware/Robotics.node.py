@@ -25,19 +25,20 @@ YAW_MM_PER_DEG = 1.0              # yaw-only moves: 1 deg counts as this much pa
 
 JOINTS = ("d1", "th2", "th3", "th4", "th6")
 
-# Pose the arm physically starts in. SET THIS to the real resting pose (node joint frame):
-# the first time you switch "Stream to ESP" on, the arm is commanded to exactly this pose.
-START = {"d1": 0.0, "th2": 90.0, "th3": 90.0, "th4": 0.0, "th6": 90.0}
+# Pose the arm is assumed to start in (node joint frame; this is Case 1 from ik.py's self-test, with th6 = 0).
+# It must be a valid IK target, so keep it away from the th3/th4 limit corners.
+# SET THIS to the arm's real resting pose: switching "Stream to ESP" on commands the arm to exactly this pose.
+START = {"d1": 120.0, "th2": 0.0, "th3": 60.0, "th4": 20.0, "th6": 0.0}
 
 # node joint -> GUI joint:  gui_value = scale * node_value + offset
-# GUI units: RAIL in cm; BASE/ARM1/ARM2 in kinematic degrees (the GUI calibration turns
-# them into servo degrees); G_ROT in servo degrees. Check the th3/th4/th6 conventions!
+# GUI units: RAIL in cm; BASE (th2: 0 = +Y, 90 = +X), ARM1 (th3), ARM2 (th4) in kinematic degrees (the GUI's
+# CAL_DEFAULTS turn them into servo degrees); G_ROT in servo degrees: th6 = 0 is assumed to be servo centre (90).
 GUI_MAP = {
     "RAIL":  ("d1",  0.1, 0.0),
     "BASE":  ("th2", 1.0, 0.0),
     "ARM1":  ("th3", 1.0, 0.0),
     "ARM2":  ("th4", 1.0, 0.0),
-    "G_ROT": ("th6", 1.0, 0.0),
+    "G_ROT": ("th6", 1.0, 90.0),
 }
 
 

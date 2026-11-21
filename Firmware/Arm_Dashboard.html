@@ -117,12 +117,13 @@
   <div hidden><input type="range" id="slider-RAIL" min="-1000" max="1000" step="any" value="0"><input type="range" id="slider-BASE" min="-1000" max="1000" step="any" value="0"><input type="range" id="slider-ARM1" min="-1000" max="1000" step="any" value="0"><input type="range" id="slider-ARM2" min="-1000" max="1000" step="any" value="0"><input type="range" id="slider-G_ROT" min="-1000" max="1000" step="any" value="0"><input type="range" id="slider-G_JAW" min="-1000" max="1000" step="any" value="0"></div>
 
   <script>
-    const RAIL_MAX_MM = 1000.0;
-    const L0_MM       = 127.00;
-    const L1_MM       = 148.00;
-    const L2_MM       = 160.00;
-    const L_WRIST_MM  = 35.35;
-    const L_DROP_MM   = 147.69;
+    // Arm geometry, same as fwd.py: L2 (shoulder height), L3, L4, L5 (wrist offset), L6 (tool drop); rail length from ik.py
+    const RAIL_MAX_MM = 835.0;
+    const L0_MM       = 100.0;
+    const L1_MM       = 150.0;
+    const L2_MM       = 150.0;
+    const L_WRIST_MM  = 20.0;
+    const L_DROP_MM   = 80.0;
 
     const KEYS = ['RAIL', 'BASE', 'ARM1', 'ARM2', 'G_ROT', 'G_JAW'];
     const SERVO_KEYS = ['BASE', 'ARM1', 'ARM2', 'G_ROT', 'G_JAW'];
@@ -424,7 +425,7 @@
       const gRot = parseFloat(document.getElementById('slider-G_ROT').value);
       const gJaw = parseFloat(document.getElementById('slider-G_JAW').value);
       const rows = [
-        ['BASE vs RAIL ', fk.base_deg, '#eab308'], ['ARM1 vs +R ', angLink1, '#fca5a5'],
+        ['BASE (th2) ', fk.base_deg, '#eab308'], ['ARM1 vs +R ', angLink1, '#fca5a5'],
         ['ARM2 vs +R ', angLink2, '#67e8f9'],
         ['G_ROT ', gRot, '#c4b5fd'], ['G_JAW ', gJaw, '#c4b5fd']
       ];
@@ -459,14 +460,17 @@
 
       const padL = 10, padR = 10, padB = 28, padT = 30;
       const SWING_MM = 320;
-      const scale = (W - padL - padR) / (RAIL_MAX_MM + 2 * SWING_MM);
-      const toS = (x, y) => [padL + (x + SWING_MM) * scale, H - padB - y * scale];
+      // rail sits mid-height: with th2 = 0 -> +Y, 90 -> +X, 180 -> -Y the arm swings to both sides of it
+      const midY = padT + (H - padB - padT) / 2;
+      const scale = Math.min((W - padL - padR) / (RAIL_MAX_MM + 2 * SWING_MM), (H - padT - padB) / (2 * SWING_MM));
+      const x0 = (W - (RAIL_MAX_MM + 2 * SWING_MM) * scale) / 2;
+      const toS = (x, y) => [x0 + (x + SWING_MM) * scale, midY - y * scale];
 
       c.strokeStyle = '#1e293b'; c.lineWidth = 1;
       for (let x = -300; x <= RAIL_MAX_MM + 300; x += 100) {
         const [sx] = toS(x, 0); c.beginPath(); c.moveTo(sx, padT); c.lineTo(sx, H - padB); c.stroke();
       }
-      for (let y = 100; y * scale <= H - padB - padT; y += 100) {
+      for (let y = -300; y <= 300; y += 100) {
         const [, sy] = toS(0, y); c.beginPath(); c.moveTo(padL, sy); c.lineTo(W - padR, sy); c.stroke();
       }
 
@@ -475,19 +479,19 @@
       c.beginPath(); c.moveTo(r0x, r0y); c.lineTo(r1x, r0y); c.stroke();
       c.fillStyle = '#94a3b8'; c.font = '10px ui-monospace, monospace'; c.textAlign = 'center';
       for (const x of [0, 250, 500, 750, RAIL_MAX_MM]) {
-        const [sx, sy] = toS(x, 0); c.fillText((x / 10) + ' cm', sx, sy + 20);
+        const [sx, sy] = toS(x, 0); c.fillText((x / 10) + ' cm', sx, H - 10);
       }
 
       const cx = topAnim.rail, bRad = topAnim.base * Math.PI / 180, R = topAnim.R;
       const [px, py] = toS(cx, 0);
-      const [tx, ty] = toS(cx + R * Math.cos(bRad), R * Math.sin(bRad));
+      const [tx, ty] = toS(cx + R * Math.sin(bRad), R * Math.cos(bRad));
 
       c.strokeStyle = '#eab308'; c.lineWidth = 1.5; c.setLineDash([5, 4]);
-      c.beginPath(); c.moveTo(px, py); c.lineTo(px + 64, py); c.stroke(); c.setLineDash([]);
+      c.beginPath(); c.moveTo(px, py); c.lineTo(px, py - 64); c.stroke(); c.setLineDash([]);
       c.strokeStyle = '#eab308'; c.lineWidth = 1.5;
-      c.beginPath(); c.arc(px, py, 26, -bRad, 0); c.stroke();
+      c.beginPath(); c.arc(px, py, 26, -Math.PI / 2, bRad - Math.PI / 2); c.stroke();
       c.font = 'bold 11px ui-monospace, monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      const lx = px + 46 * Math.cos(bRad / 2), ly = py - 46 * Math.sin(bRad / 2);
+      const lx = px + 46 * Math.cos(bRad / 2 - Math.PI / 2), ly = py + 46 * Math.sin(bRad / 2 - Math.PI / 2);
       const bt = `${topAnim.base.toFixed(1)}°`, bw = c.measureText(bt).width + 8;
       c.fillStyle = 'rgba(2,6,23,0.85)'; c.fillRect(lx - bw / 2, ly - 8, bw, 16);
       c.fillStyle = '#eab308'; c.fillText(bt, lx, ly);
@@ -538,7 +542,7 @@
     const STREAM_MIN_MS = 50;                          // per joint: at most ~20 commands/s to the ESP32
     // Per-joint limits, in the units sent to the ESP32 (RAIL cm, servos in degrees): [min, max].
     // Anything outside is clamped before sending. Edit these to your real limits.
-    const JOINT_LIMITS = { RAIL: [0, 100], BASE: [0, 180], ARM1: [15, 135], ARM2: [45, 155], G_ROT: [0, 180], G_JAW: [0, 180] };
+    const JOINT_LIMITS = { RAIL: [0, 83.5], BASE: [0, 180], ARM1: [15, 135], ARM2: [45, 155], G_ROT: [0, 180], G_JAW: [0, 180] };
     const clampJoint = (k, v) => Math.min(JOINT_LIMITS[k][1], Math.max(JOINT_LIMITS[k][0], v));
     for (const k in JOINT_LIMITS) byId('lim-' + k).textContent = `${JOINT_LIMITS[k][0]}\u2013${JOINT_LIMITS[k][1]}`;   // shown next to each joint
     const MOVE_DEADBAND = { RAIL: 0.05, def: 0.2 };    // while moving, skip changes smaller than this

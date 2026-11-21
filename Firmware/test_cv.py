@@ -1,6 +1,6 @@
 """Stand-in for the CV script. Sends targets to Robotics_node.py and follows its stream.
 
-  python test_cv.py                  demo: +/-STEP mm moves on x, y, z from the arm's current tip pose
+  python test_cv.py                  demo: +/- small moves on x, y, z from the arm's current tip pose
   python test_cv.py X Y Z [YAW]      one target (mm, deg), world frame
 
 Open the dashboard at http://127.0.0.1:8765/ first to watch the views move.
@@ -15,7 +15,7 @@ import urllib.request
 
 CV_ADDR = ("127.0.0.1", 5005)           # node's CV port
 NODE = "http://127.0.0.1:8765"          # node's GUI stream
-STEP = 30.0                             # mm, size of the demo moves
+STEPS = (30.0, 10.0, 3.0)               # mm, demo move sizes to try, largest first
 TIMEOUT = 60.0                          # s, give up waiting for one move
 
 state = {}                              # latest message from the node
@@ -77,18 +77,23 @@ def main():
         if not send(sock, f, x, y, z, psi):
             sys.exit("The node's start pose is not a valid IK target (see the reason above).\n"
                      "Set START in Robotics_node.py to a pose inside your joint limits.")
-        for axis, name in enumerate("xyz"):                      # +STEP, else -STEP, then back to start
-            for sign in (+1, -1):
-                p = [x, y, z]
-                p[axis] += sign * STEP
-                print(f"[{name}{sign * STEP:+.0f}] target {p[0]:.1f} {p[1]:.1f} {p[2]:.1f} yaw {psi:.1f}")
-                if send(sock, f, p[0], p[1], p[2], psi):
-                    time.sleep(0.5)
-                    print("[back] to start")
-                    send(sock, f, x, y, z, psi)
-                    time.sleep(0.5)
+        for axis, name in enumerate("xyz"):                      # largest step that works, either direction, then back
+            moved = False
+            for step in STEPS:
+                for sign in (+1, -1):
+                    p = [x, y, z]
+                    p[axis] += sign * step
+                    print(f"[{name}{sign * step:+.0f}] target {p[0]:.1f} {p[1]:.1f} {p[2]:.1f} yaw {psi:.1f}")
+                    if send(sock, f, p[0], p[1], p[2], psi):
+                        time.sleep(0.5)
+                        print("[back] to start")
+                        send(sock, f, x, y, z, psi)
+                        time.sleep(0.5)
+                        moved = True
+                        break
+                if moved:
                     break
-            else:
+            if not moved:
                 print(f"  no {name} move was possible from here")
 
 
