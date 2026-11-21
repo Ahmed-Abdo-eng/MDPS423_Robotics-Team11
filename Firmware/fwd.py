@@ -1,7 +1,7 @@
 import numpy as np
 
 # link lengths (same unit as d1). Edit here only; IK imports them.
-L2, L3, L4, L5, L6 = 100.0, 150.0, 150.0, 20.0, 80.0
+L2, L3, L4, L5, L6 = 150, 148.0, 160.0, 35.45, 148.23
 
 
 def dh(theta, d, a, alpha):

@@ -11,6 +11,7 @@ import numpy as np
 
 from fwd import fk, pose          # forward kinematics
 from ik import ik, IKError        # inverse kinematics
+import workspace                  # tip workspace for the dashboard
 
 HOST, PORT = "127.0.0.1", 5005            # CV script connects here (use "0.0.0.0" for another PC)
 GUI_HOST, GUI_PORT = "127.0.0.1", 8765    # browser GUI: open http://127.0.0.1:8765/
@@ -212,6 +213,14 @@ class Hub:
 
 
 motion, hub = Motion(), Hub()
+WS = {"ready": False}             # filled in by a background thread at startup, served at /workspace
+
+
+def build_workspace():
+    global WS
+    t0 = time.time()
+    WS = workspace.compute()
+    print(f"workspace ready ({time.time() - t0:.1f} s)")
 
 
 def stream_loop():
@@ -253,6 +262,10 @@ class GuiHandler(BaseHTTPRequestHandler):
                 pass
             finally:
                 hub.remove(q)
+        elif self.path.startswith("/workspace"):
+            body = json.dumps(WS).encode()
+            self._head(200, "application/json", [("Content-Length", str(len(body)))])
+            self.wfile.write(body)
         elif self.path in ("/", "/index.html") and GUI_HTML.exists():
             body = GUI_HTML.read_bytes()
             self._head(200, "text/html; charset=utf-8", [("Content-Length", str(len(body)))])
@@ -299,6 +312,7 @@ def handle_client(conn, addr):
 
 def main():
     threading.Thread(target=stream_loop, daemon=True).start()
+    threading.Thread(target=build_workspace, daemon=True).start()
     gui = ThreadingHTTPServer((GUI_HOST, GUI_PORT), GuiHandler)
     gui.daemon_threads = True
     threading.Thread(target=gui.serve_forever, daemon=True).start()

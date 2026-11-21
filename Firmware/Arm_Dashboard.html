@@ -103,11 +103,11 @@
       <div class="lg:col-span-8 flex flex-col gap-2 min-h-[560px] lg:min-h-0">
         <div class="card-panel relative overflow-hidden bg-slate-950 flex-[5] min-h-0">
           <canvas id="armCanvas" class="absolute inset-0 w-full h-full block"></canvas>
-          <div class="absolute bottom-1 left-2 flex items-center gap-2 pointer-events-none"><span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Side view &middot; R&ndash;Z</span><span id="txPreview" class="mono text-[10px] text-emerald-400">Ready</span></div>
+          <div class="absolute bottom-1 left-2 flex items-center gap-2 pointer-events-none"><span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Side view &middot; R&ndash;Z &middot; <span class="text-sky-300">shaded = tip workspace</span></span><span id="txPreview" class="mono text-[10px] text-emerald-400">Ready</span></div>
         </div>
         <div class="card-panel relative overflow-hidden bg-slate-950 flex-[4] min-h-0">
           <canvas id="topCanvas" class="absolute inset-0 w-full h-full block"></canvas>
-          <span class="absolute top-2 left-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 pointer-events-none">Top view &middot; X&ndash;Y</span>
+          <span class="absolute top-2 left-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 pointer-events-none">Top view &middot; X&ndash;Y &middot; <span class="text-sky-300">shaded = tip workspace (all heights)</span> &middot; <span class="text-rose-300">red = rail keep-out radius</span></span>
           <span id="topInfo" class="absolute top-1.5 right-2 mono text-[11px] text-sky-300 bg-slate-900/80 px-2 py-0.5 rounded border border-slate-800 pointer-events-none">--</span>
         </div>
       </div>
@@ -362,6 +362,23 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
+      if (WS) {   // tip workspace in the arm plane (r = reach from the yaw axis, z = height) + rail keep-out height
+        ctx.beginPath();
+        WS.side.forEach(([r, z], i) => { const [sx, sy] = toScreen(r, z); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(56,189,248,0.12)'; ctx.fill();
+        ctx.strokeStyle = 'rgba(56,189,248,0.75)'; ctx.lineWidth = 1.2; ctx.setLineDash([4, 3]); ctx.stroke();
+        const kz = WS.keepout.z, kr = WS.keepout.radius, cb = Math.max(Math.abs(Math.cos(fk.base_deg * Math.PI / 180)), 1e-3);
+        const zlo = Math.max(0, kz - kr);   // rail keep-out cut through this arm plane at the current base angle
+        ctx.beginPath(); ctx.moveTo(...toScreen(0, zlo));
+        for (let z = zlo; z <= kz + kr + 0.01; z += kr / 20) ctx.lineTo(...toScreen(Math.min(370, Math.sqrt(Math.max(0, kr * kr - (z - kz) ** 2)) / cb), z));
+        ctx.lineTo(...toScreen(0, kz + kr)); ctx.closePath();
+        ctx.fillStyle = 'rgba(244,63,94,0.18)'; ctx.fill();
+        ctx.strokeStyle = 'rgba(244,63,94,0.7)'; ctx.setLineDash([2, 3]); ctx.stroke(); ctx.setLineDash([]);
+        ctx.font = '10px ui-monospace, monospace'; ctx.fillStyle = 'rgba(244,63,94,0.9)';
+        ctx.fillText('rail keep-out', ...toScreen(6, kz + kr + 8));
+      }
+
       const t1 = fk.t1_deg * Math.PI / 180.0;
       const t2 = fk.t2_deg * Math.PI / 180.0;
 
@@ -474,6 +491,18 @@
         const [, sy] = toS(0, y); c.beginPath(); c.moveTo(padL, sy); c.lineTo(W - padR, sy); c.stroke();
       }
 
+      if (WS) {   // tip workspace (all heights) and the rail no-go band
+        const T = WS.top, k = WS.keepout;
+        c.fillStyle = 'rgba(56,189,248,0.16)';
+        for (const [iy, a, b] of T.runs) {
+          const [sx, sy] = toS(T.x0 + a * T.cell, T.y0 + (iy + 1) * T.cell);
+          c.fillRect(sx, sy, (b - a + 1) * T.cell * scale + 0.5, T.cell * scale + 0.5);
+        }
+        const [rx0, rcy] = toS(k.x0, 0), [rx1] = toS(k.x1, 0), rs = k.radius * scale;   // capsule: rail line + radius, rounded ends
+        c.fillStyle = 'rgba(244,63,94,0.2)'; c.beginPath();
+        c.arc(rx0, rcy, rs, Math.PI / 2, 3 * Math.PI / 2); c.arc(rx1, rcy, rs, -Math.PI / 2, Math.PI / 2); c.closePath(); c.fill();
+      }
+
       const [r0x, r0y] = toS(0, 0), [r1x] = toS(RAIL_MAX_MM, 0);
       c.strokeStyle = '#475569'; c.lineWidth = 6; c.lineCap = 'round';
       c.beginPath(); c.moveTo(r0x, r0y); c.lineTo(r1x, r0y); c.stroke();
@@ -546,6 +575,7 @@
     const clampJoint = (k, v) => Math.min(JOINT_LIMITS[k][1], Math.max(JOINT_LIMITS[k][0], v));
     for (const k in JOINT_LIMITS) byId('lim-' + k).textContent = `${JOINT_LIMITS[k][0]}\u2013${JOINT_LIMITS[k][1]}`;   // shown next to each joint
     const MOVE_DEADBAND = { RAIL: 0.05, def: 0.2 };    // while moving, skip changes smaller than this
+    let WS = null;   // workspace from the node (see loadWorkspace)
     let S = null, tip = null, info = {}, lastMsg = 0, nodeUp = false, streamOn = false, inflight = 0;
     const streamSent = {}, streamT = {};
 
@@ -622,10 +652,17 @@
       }
     }
 
+    async function loadWorkspace() {   // the node computes it in the background at startup, so retry until ready
+      for (let i = 0; i < 60 && !WS; i++) {
+        try { const j = await (await fetch(NODE_URL + '/workspace')).json(); if (j.ready) { WS = j; return; } } catch (e) {}
+        await new Promise(r => setTimeout(r, 1000));
+      }
+    }
+
     function connectNode() {
       const es = new EventSource(NODE_URL + '/events');   // auto-reconnects
       es.onopen = () => {
-        nodeUp = true; setNode('on', 'connected');
+        nodeUp = true; setNode('on', 'connected'); loadWorkspace();
         if (streamOn) setStream(false, true);              // never resume streaming on its own
         logToTerminal(`[NODE] Connected to ${NODE_URL}`, 'text-emerald-400');
       };

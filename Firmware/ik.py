@@ -6,8 +6,10 @@ RAIL_D = 835                     # rail length d (d1 range is 0..RAIL_D)
 
 # servo limits in degrees
 LIM_TH2 = (0.0, 180.0)
-LIM_TH3 = (45.0, 90.0)              # measured from horizontal
-LIM_TH4 = (0.0, 45.0)               # measured from horizontal
+LIM_TH3 = (30.0, 135.0)             # measured from horizontal
+LIM_TH4 = (0.0, 65.0)             # measured from horizontal (+ = forearm pointing down)
+SUM_LIM = (10.0, 145.0)             # allowed th3 + th4 (internal elbow angle 35..170 deg)
+R_MIN = 87.6                        # carriage clearance: minimum horizontal reach of the tip (same unit as links)
 LIM_TH6 = (-180.0, 180.0)           # set to your wrist servo range
 
 
@@ -29,8 +31,16 @@ def arm_intrudes(d1, th2, th3, th4):
     return bool(intrudes(d1, th2, th3, th4, RAIL_D))
 
 
+def pitch_ok(th3, th4, tol=1e-6):
+    """th3/th4 inside their limits and the elbow angle inside SUM_LIM."""
+    return (in_lim(th3, LIM_TH3) and in_lim(th4, LIM_TH4) and
+            SUM_LIM[0] - tol <= th3 + th4 <= SUM_LIM[1] + tol)
+
+
 def planar(r, z):
-    """Elbow solutions inside the th3/th4 limits. Returns (list of (th3, th4) in deg, reason)."""
+    """Elbow solutions inside the limits. Returns (list of (th3, th4) in deg, reason)."""
+    if r < R_MIN - 1e-6:
+        return [], "carriage"
     rp = r - L5
     zp = z - L2 + L6
     R = np.hypot(rp, zp)
@@ -47,7 +57,7 @@ def planar(r, z):
         th3 = np.arctan2(zp + L4 * np.sin(th4), rp - L4 * np.cos(th4))
         th3d = wrap_deg(np.degrees(th3))
         th4d = wrap_deg(np.degrees(th4))
-        if in_lim(th3d, LIM_TH3) and in_lim(th4d, LIM_TH4):
+        if pitch_ok(th3d, th4d):
             sols.append((th3d, th4d))
     return (sols, "") if sols else ([], "limits")
 
@@ -94,7 +104,9 @@ def ik(x, y, z, psi, prefer=None, n_scan=200):
     if "rail" in why:
         raise IKError("reachable, but every solution crosses the rail no-go zone")
     if "limits" in why:
-        raise IKError("reachable, but both elbows violate th3/th4 limits")
+        raise IKError("reachable, but both elbows violate the th3/th4/elbow-angle limits")
+    if "carriage" in why:
+        raise IKError(f"tip would be closer than R_MIN = {R_MIN} to the yaw axis (carriage clearance)")
     if "wrist" in why:
         raise IKError("th6 outside the wrist limits")
     if "yaw" in why:

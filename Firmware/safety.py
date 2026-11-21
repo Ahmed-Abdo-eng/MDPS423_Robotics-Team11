@@ -2,9 +2,10 @@ import numpy as np
 from fwd import L2, L3, L4, L5, L6
 
 # ---- rail no-go zone: EDIT THESE (same unit as the link lengths) ----
-W2 = 40.0               # rail width (placeholder)
-CLEARANCE = 10.0        # extra margin around the rail in x and y (covers gripper width, wiring, ...)
-KEEPOUT_Z = L2          # nothing except the yaw column may go below this height over the rail
+# Nothing on links 3..6 may come closer than RAIL_RADIUS to the rail axis (a capsule: the rail line
+# plus the same radius around its two ends). Must stay <= L2: the shoulder itself sits L2 above the rail.
+RAIL_RADIUS = 70.0      # placeholder = old W2 / 2 + CLEARANCE; set to the real rail + carriage radius
+RAIL_AXIS_Z = 0.0       # height of the rail axis in the world frame (z = 0 is the rail level)
 N_SAMPLES = 8           # sample points per link
 
 
@@ -33,7 +34,7 @@ def plane_samples(th3_deg, th4_deg):
 
 def intrudes(d1, th2_deg, th3_deg, th4_deg, rail_d):
     """
-    True if any point of links 3..6 is inside the rail no-go zone.
+    True if any point of links 3..6 is closer than RAIL_RADIUS to the rail.
     Works with scalars or broadcastable arrays (returns an array of bools in that case).
     """
     d1 = np.asarray(d1, float)[..., None]
@@ -41,7 +42,6 @@ def intrudes(d1, th2_deg, th3_deg, th4_deg, rail_d):
     R, Z = plane_samples(th3_deg, th4_deg)
     x = d1 + R * np.sin(t2)                            # world x (along the rail)
     y = R * np.cos(t2)                                 # world y (across the rail)
-    bad = ((np.abs(y) < W2 / 2 + CLEARANCE) &
-           (x > -CLEARANCE) & (x < rail_d + CLEARANCE) &
-           (Z < KEEPOUT_Z - 1e-6))
-    return bad.any(axis=-1)
+    dx = np.maximum(np.maximum(-x, x - rail_d), 0.0)   # how far past either rail end (0 along the rail)
+    dist = np.sqrt(dx ** 2 + y ** 2 + (Z - RAIL_AXIS_Z) ** 2)
+    return (dist < RAIL_RADIUS - 1e-6).any(axis=-1)
