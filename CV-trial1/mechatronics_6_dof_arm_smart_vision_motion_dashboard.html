@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MECHATRONICS 6-DOF ARM — Smart Vision & Motion Dashboard</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; background-color: #0b0f17; color: #e2e8f0; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    .card-panel { background: #131924; border: 1px solid #1e293b; border-radius: 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
+    input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; background: #1e293b; border-radius: 999px; outline: none; }
+    input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #38bdf8; cursor: pointer; box-shadow: 0 0 10px rgba(56, 189, 248, 0.8); border: 2px solid #e0f2fe; }
+  </style>
+</head>
+<body class="p-2 lg:h-screen lg:overflow-hidden">
+  <div class="lg:h-full flex flex-col gap-2 max-w-[1700px] mx-auto">
+
+    <header class="card-panel px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2"><span class="text-sky-400 text-lg">&#9881;</span><h1 class="text-sm font-extrabold tracking-wide text-white uppercase">Mechatronics 6-DOF Arm</h1></div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <div class="bg-slate-900/90 px-2.5 py-1 rounded-lg border border-slate-800 flex items-center gap-2 mono">
+          <span class="text-slate-400">ENC <strong id="telPos" class="text-emerald-400">0.0 cm</strong></span>
+          <span class="text-slate-400">TGT <strong id="telTgt" class="text-sky-400">0.0 cm</strong></span>
+          <span id="telFault" class="px-1.5 rounded bg-emerald-500/20 text-emerald-300 font-bold text-[10px]">OK</span>
+        </div>
+        <div class="bg-slate-900/90 px-2.5 py-1 rounded-lg border border-slate-800 flex items-center gap-2"><span id="nodeDot" class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span><b class="text-white">Node</b><span id="nodeText" class="mono text-slate-400">offline</span></div>
+        <button id="btnStream" type="button" class="px-3 py-1 rounded-lg border border-slate-600 bg-slate-800 hover:bg-slate-700 text-white font-bold text-[11px] uppercase tracking-wider transition">Stream to ESP: OFF</button>
+        <div class="bg-slate-900/90 px-2.5 py-1 rounded-lg border border-slate-800 flex items-center gap-2">
+          <span id="bleDot" class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>
+          <span id="bleStatusText" class="font-bold tracking-wider uppercase text-slate-300">OFFLINE</span>
+          <button id="connectBtn" class="px-3 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold uppercase tracking-wider transition">Connect BT</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Smart Mode, Speed Control & Live Vision Banner -->
+    <div class="card-panel px-3 py-1.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+      <div class="flex items-center gap-1.5">
+        <span class="text-slate-400 font-bold uppercase text-[10px] mr-1">Mode</span>
+        <button data-mode="manual" class="mode-btn px-2.5 py-1 rounded-lg font-bold text-[11px] uppercase bg-sky-600 text-white transition">Manual</button>
+        <button data-mode="sort"   class="mode-btn px-2.5 py-1 rounded-lg font-bold text-[11px] uppercase bg-slate-800 hover:bg-slate-700 text-slate-300 transition">Pick &amp; Sort</button>
+        <button data-mode="chess"  class="mode-btn px-2.5 py-1 rounded-lg font-bold text-[11px] uppercase bg-slate-800 hover:bg-slate-700 text-slate-300 transition">Chess</button>
+      </div>
+      <div class="flex items-center gap-2 min-w-[200px]">
+        <span class="text-slate-400 font-bold uppercase text-[10px]">Arm Speed</span>
+        <input id="speedSlider" type="range" min="20" max="150" step="5" value="100" class="w-28">
+        <span id="speedLabel" class="mono text-sky-400 font-bold w-10 text-right">100%</span>
+      </div>
+      <div class="flex-1 flex flex-wrap items-center gap-3 min-w-[260px]">
+        <div class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 flex items-center gap-2">
+          <span class="text-[10px] uppercase font-bold text-amber-400">Action:</span>
+          <span id="visionState" class="mono text-white font-semibold">IDLE — Ready in Startup Posture</span>
+        </div>
+        <div class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 flex items-center gap-2">
+          <span class="text-[10px] uppercase font-bold text-emerald-400">Sees:</span>
+          <span id="visionSees" class="mono text-slate-300">Waiting for OpenCV vision feed...</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rail Hardware Controls -->
+    <div class="card-panel px-3 py-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+      <b class="text-slate-300">Rail</b>
+      <label class="flex items-center gap-1" title="L298N max PWM (RAIL_SPD:0..255)">PWM <input id="railMaxPwm" type="number" min="1" max="255" step="5" value="200" class="w-14 px-1 py-0.5 rounded bg-slate-900 border border-slate-700 mono text-xs text-emerald-400 text-center"><button id="btnSendRailSpd" type="button" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-semibold text-[11px] border border-slate-700 transition">Set</button></label>
+      <label class="flex items-center gap-1" title="Open-loop jog PWM, hold a jog button to move">Jog PWM <input id="railJogPwm" type="number" min="30" max="255" step="5" value="120" class="w-14 px-1 py-0.5 rounded bg-slate-900 border border-slate-700 mono text-xs text-emerald-400 text-center"></label>
+      <button id="btnJogNeg" type="button" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-semibold text-[11px] border border-slate-700 transition select-none touch-none">&#9664; Jog</button>
+      <button id="btnJogPos" type="button" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-semibold text-[11px] border border-slate-700 transition select-none touch-none">Jog &#9654;</button>
+      <button id="btnRailHome" type="button" class="px-2 py-0.5 rounded bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/30 font-bold text-[11px] uppercase transition">Home</button>
+      <button id="btnRailZero" type="button" class="px-2 py-0.5 rounded bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 font-bold text-[11px] uppercase transition">Zero</button>
+      <button id="btnRailTest" type="button" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-semibold text-[11px] border border-slate-700 transition">Test dir</button>
+      <button id="btnRailCounts" type="button" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-semibold text-[11px] border border-slate-700 transition">Counts</button>
+    </div>
+
+    <div class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-2">
+
+      <div class="lg:col-span-4 flex flex-col gap-2 min-h-0">
+        <div class="card-panel p-2 space-y-1 flex-none">
+          <div class="flex items-center gap-2 text-xs"><span class="w-5 h-5 shrink-0 rounded-full bg-slate-800 border border-slate-700 text-emerald-400 text-[10px] font-bold flex items-center justify-center">01</span><span class="flex-1 font-semibold text-white truncate">Rail</span><span id="lim-RAIL" class="mono text-[10px] text-slate-400"></span><code class="mono text-[10px] text-slate-500">RAIL</code><input readonly id="num-RAIL" value="--" class="w-16 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 mono text-xs font-bold text-emerald-400 text-right outline-none"><span class="w-4 mono text-slate-400">cm</span></div>
+          <div class="flex items-center gap-2 text-xs"><span class="w-5 h-5 shrink-0 rounded-full bg-slate-800 border border-slate-700 text-amber-400 text-[10px] font-bold flex items-center justify-center">02</span><span class="flex-1 font-semibold text-white truncate">Base rotation</span><span id="lim-BASE" class="mono text-[10px] text-slate-400"></span><code class="mono text-[10px] text-slate-500">BASE</code><input readonly id="num-BASE" value="--" class="w-16 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 mono text-xs font-bold text-amber-400 text-right outline-none"><span class="w-4 mono text-slate-400">&deg;</span></div>
+          <div class="flex items-center gap-2 text-xs"><span class="w-5 h-5 shrink-0 rounded-full bg-slate-800 border border-slate-700 text-amber-400 text-[10px] font-bold flex items-center justify-center">03</span><span class="flex-1 font-semibold text-white truncate">Shoulder</span><span id="lim-ARM1" class="mono text-[10px] text-slate-400"></span><code class="mono text-[10px] text-slate-500">ARM1</code><input readonly id="num-ARM1" value="--" class="w-16 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 mono text-xs font-bold text-amber-400 text-right outline-none"><span class="w-4 mono text-slate-400">&deg;</span></div>
+          <div class="flex items-center gap-2 text-xs"><span class="w-5 h-5 shrink-0 rounded-full bg-slate-800 border border-slate-700 text-sky-400 text-[10px] font-bold flex items-center justify-center">04</span><span class="flex-1 font-semibold text-white truncate">Elbow</span><span id="lim-ARM2" class="mono text-[10px] text-slate-400"></span><code class="mono text-[10px] text-slate-500">ARM2</code><input readonly id="num-ARM2" value="--" class="w-16 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 mono text-xs font-bold text-sky-400 text-right outline-none"><span class="w-4 mono text-slate-400">&deg;</span></div>
+          <div class="flex items-center gap-2 text-xs"><span class="w-5 h-5 shrink-0 rounded-full bg-slate-800 border border-slate-700 text-violet-400 text-[10px] font-bold flex items-center justify-center">05</span><span class="flex-1 font-semibold text-white truncate">Wrist rotation</span><span id="lim-G_ROT" class="mono text-[10px] text-slate-400"></span><code class="mono text-[10px] text-slate-500">G_ROT</code><input readonly id="num-G_ROT" value="--" class="w-16 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 mono text-xs font-bold text-violet-400 text-right outline-none"><span class="w-4 mono text-slate-400">&deg;</span></div>
+          <div class="flex items-center gap-2 text-xs"><span class="w-5 h-5 shrink-0 rounded-full bg-slate-800 border border-slate-700 text-violet-400 text-[10px] font-bold flex items-center justify-center">06</span><span class="flex-1 font-semibold text-white truncate">Gripper jaw</span><span id="lim-G_JAW" class="mono text-[10px] text-slate-400"></span><code class="mono text-[10px] text-slate-500">G_JAW</code><input readonly id="num-G_JAW" value="--" class="w-16 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 mono text-xs font-bold text-violet-400 text-right outline-none"><span class="w-4 mono text-slate-400">&deg;</span></div>
+        </div>
+        <div id="tipPanel" class="flex-none card-panel px-2 py-1.5 grid grid-cols-6 gap-1 text-center"></div>
+        <div class="flex-none flex items-center justify-between gap-3 px-1 text-[11px] mono"><span id="nodeStatus" class="text-slate-400">waiting for node...</span><span id="nodeTarget" class="text-sky-300">target: --</span></div>
+        <button id="estopBtn" type="button" class="flex-none w-full py-2 rounded-xl bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white font-extrabold text-sm uppercase tracking-widest transition ring-2 ring-rose-400/40">&#9632; Emergency Stop <span class="opacity-70 font-semibold normal-case tracking-normal text-xs ml-1">(Esc)</span></button>
+        <section class="card-panel overflow-hidden flex flex-col flex-1 min-h-[90px]">
+          <div class="px-3 py-1 border-b border-slate-800 flex justify-between items-center bg-slate-900/80"><span class="text-[11px] font-bold mono text-slate-400 uppercase">ESP32 / node log</span><button id="btnClearLog" type="button" class="text-[11px] text-slate-400 hover:text-white mono transition">Clear</button></div>
+          <div id="terminalLog" class="px-3 py-1 flex-1 min-h-0 overflow-y-auto mono text-xs space-y-0.5 text-slate-400 bg-slate-950"><div>[SYSTEM] Arm dashboard initialized.</div></div>
+        </section>
+      </div>
+
+      <div class="lg:col-span-8 flex flex-col gap-2 min-h-[560px] lg:min-h-0">
+        <div class="flex-[5] min-h-0 grid grid-cols-1 md:grid-cols-12 gap-2">
+          <div class="md:col-span-7 card-panel relative overflow-hidden bg-slate-950 min-h-[200px]">
+            <canvas id="armCanvas" class="absolute inset-0 w-full h-full block"></canvas>
+            <div class="absolute bottom-1 left-2 flex items-center gap-2 pointer-events-none"><span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Side view &middot; R&ndash;Z &middot; <span class="text-sky-300">shaded = tip workspace</span></span><span id="txPreview" class="mono text-[10px] text-emerald-400">Ready</span></div>
+          </div>
+          <div class="md:col-span-5 card-panel relative overflow-hidden bg-slate-950 min-h-[200px] flex items-center justify-center">
+            <img id="camFeed" alt="Live Vision Feed" class="w-full h-full object-contain hidden">
+            <span id="camPlaceholder" class="mono text-xs text-slate-500 text-center px-4">Waiting for vision_master.py camera stream...</span>
+            <span class="absolute top-1.5 left-2.5 text-[10px] font-bold uppercase tracking-wider text-emerald-400 bg-slate-900/80 px-2 py-0.5 rounded border border-slate-800 pointer-events-none">Live OpenCV Vision</span>
+          </div>
+        </div>
+        <div class="card-panel relative overflow-hidden bg-slate-950 flex-[4] min-h-0">
+          <canvas id="topCanvas" class="absolute inset-0 w-full h-full block"></canvas>
+          <span class="absolute top-2 left-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 pointer-events-none">Top view &middot; X&ndash;Y &middot; <span class="text-sky-300">shaded = tip workspace</span> &middot; <span class="text-rose-300">red = rail keep-out</span></span>
+          <span id="topInfo" class="absolute top-1.5 right-2 mono text-[11px] text-sky-300 bg-slate-900/80 px-2 py-0.5 rounded border border-slate-800 pointer-events-none">--</span>
+        </div>
+      </div>
+
+    </div>
+  </div>
+  <div hidden><input type="range" id="slider-RAIL" min="-1000" max="1000" step="any" value="0"><input type="range" id="slider-BASE" min="-1000" max="1000" step="any" value="0"><input type="range" id="slider-ARM1" min="-1000" max="1000" step="any" value="0"><input type="range" id="slider-ARM2" min="-1000" max="1000" step="any" value="0"><input type="range" id="slider-G_ROT" min="-1000" max="1000" step="any" value="0"><input type="range" id="slider-G_JAW" min="-1000" max="1000" step="any" value="0"></div>
+
+  <script>
+    const RAIL_MAX_MM = 835.0, L0_MM = 100.0, L1_MM = 150.0, L2_MM = 150.0, L_WRIST_MM = 20.0, L_DROP_MM = 80.0;
+    const KEYS = ['RAIL', 'BASE', 'ARM1', 'ARM2', 'G_ROT', 'G_JAW'];
+    const CAL_KEYS = ['BASE', 'ARM1', 'ARM2'];
+    const CAL_DEFAULTS = { BASE: { m: 1, b: 0 }, ARM1: { m: -1, b: 180 }, ARM2: { m: -1, b: 90 } };
+    let CAL = JSON.parse(JSON.stringify(CAL_DEFAULTS));
+    try {
+      const saved = JSON.parse(localStorage.getItem('armJointCal') || 'null');
+      if (saved) for (const k of CAL_KEYS) if (saved[k] && isFinite(saved[k].m) && isFinite(saved[k].b) && +saved[k].m !== 0) CAL[k] = { m: +saved[k].m, b: +saved[k].b };
+    } catch (e) {}
+    const kinToServo = (k, deg) => (deg - CAL[k].b) / CAL[k].m;
+
+    const BLE_SERVICE = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+    const BLE_RX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
+    const BLE_TX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+    let bleDevice = null, bleRx = null, bleQueue = Promise.resolve(), bleRxBuf = '';
+
+    const byId = id => document.getElementById(id);
+    const connectBtn = byId('connectBtn'), bleDot = byId('bleDot'), bleStatusText = byId('bleStatusText');
+    const terminalLog = byId('terminalLog'), txPreview = byId('txPreview');
+    const telPos = byId('telPos'), telTgt = byId('telTgt'), telFault = byId('telFault');
+    const armCanvas = byId('armCanvas'), ctx = armCanvas.getContext('2d');
+    const topCanvas = byId('topCanvas'), topCtx = topCanvas.getContext('2d'), topInfo = byId('topInfo');
+
+    function logToTerminal(msg, colorClass = "text-slate-400") {
+      const line = document.createElement("div");
+      line.className = colorClass + " break-words";
+      line.textContent = `[${new Date().toLocaleTimeString('en-US', { hour12: false })}] ${msg}`;
+      terminalLog.appendChild(line);
+      while (terminalLog.childElementCount > 250) terminalLog.firstChild.remove();
+      terminalLog.scrollTop = terminalLog.scrollHeight;
+    }
+    byId('btnClearLog').addEventListener('click', () => { terminalLog.replaceChildren(); logToTerminal("[SYSTEM] Terminal log cleared."); });
+
+    function handleIncomingBLELine(msg) {
+      if (msg === 'OK RAIL_HOME') { byId('slider-RAIL').value = 0; refreshView(); }
+      if (msg.startsWith('RAIL ')) {
+        const mPos = msg.match(/pos_cm=([-\d.]+)/), mTgt = msg.match(/target_cm=([-\d.]+)/), mFlt = msg.match(/fault=(\d+)/);
+        if (mPos) telPos.textContent = `${parseFloat(mPos[1]).toFixed(1)} cm`;
+        if (mTgt) telTgt.textContent = `${parseFloat(mTgt[1]).toFixed(1)} cm`;
+        if (mFlt) {
+          const isFault = parseInt(mFlt[1], 10) !== 0;
+          telFault.textContent = isFault ? 'STALL FAULT' : 'OK';
+          telFault.className = isFault ? 'px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold text-[10px]' : 'px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold text-[10px]';
+        }
+        return;
+      }
+      logToTerminal(`[RX] ${msg}`, msg.startsWith('ERR') ? "text-rose-400 font-semibold" : "text-sky-300");
+    }
+
+    function setOnline(on) {
+      bleDot.className = on ? 'w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block shadow-[0_0_8px_rgba(52,211,153,0.8)]' : 'w-2.5 h-2.5 rounded-full bg-rose-500 inline-block';
+      bleStatusText.textContent = on ? 'ONLINE' : 'OFFLINE';
+      connectBtn.textContent = on ? 'DISCONNECT' : 'CONNECT BT';
+      connectBtn.className = on ? 'px-3 py-0.5 rounded-md bg-rose-600 hover:bg-rose-500 text-white font-semibold uppercase tracking-wider transition' : 'px-3 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold uppercase tracking-wider transition';
+      connectBtn.disabled = false;
+    }
+
+    connectBtn.addEventListener('click', async () => {
+      if (bleDevice && bleDevice.gatt.connected) { bleDevice.gatt.disconnect(); return; }
+      if (!navigator.bluetooth) { logToTerminal("[ERROR] Web Bluetooth not supported in this browser.", "text-rose-400 font-bold"); return; }
+      try {
+        connectBtn.textContent = 'SEARCHING...'; connectBtn.disabled = true;
+        bleDevice = await navigator.bluetooth.requestDevice({ filters: [{ services: [BLE_SERVICE] }], optionalServices: [BLE_SERVICE] });
+        bleDevice.addEventListener('gattserverdisconnected', () => { bleRx = null; setOnline(false); logToTerminal("[SYSTEM] Bluetooth disconnected.", "text-rose-400"); });
+        connectBtn.textContent = 'CONNECTING...';
+        const server = await bleDevice.gatt.connect(), service = await server.getPrimaryService(BLE_SERVICE);
+        bleRx = await service.getCharacteristic(BLE_RX);
+        const tx = await service.getCharacteristic(BLE_TX);
+        await tx.startNotifications();
+        tx.addEventListener('characteristicvaluechanged', e => {
+          bleRxBuf += new TextDecoder().decode(e.target.value);
+          let i; while ((i = bleRxBuf.indexOf('\n')) >= 0) { const msg = bleRxBuf.slice(0, i).trim(); bleRxBuf = bleRxBuf.slice(i + 1); if (msg) handleIncomingBLELine(msg); }
+        });
+        setOnline(true); logToTerminal(`[SYSTEM] Connected to ESP32.`, "text-emerald-400 font-bold");
+      } catch (err) { setOnline(false); logToTerminal(`[ERROR] Connection failed: ${err.message}`, "text-rose-400"); }
+    });
+
+    async function sendDataToESP32(data, quiet = false) {
+      const cleanData = data.trim(); txPreview.textContent = cleanData;
+      if (bleRx) {
+        bleQueue = bleQueue.then(async () => {
+          try { await bleRx.writeValueWithoutResponse(new TextEncoder().encode(cleanData + "\n")); if (!quiet) logToTerminal(`[TX] ${cleanData}`, "text-slate-200"); }
+          catch (error) { logToTerminal(`[ERROR] BLE write failed: ${error.message}`, "text-rose-400"); }
+        });
+        return bleQueue;
+      }
+    }
+
+    byId('btnSendRailSpd').addEventListener('click', async () => {
+      const pwm = Math.min(255, Math.max(1, parseInt(byId('railMaxPwm').value, 10) || 200));
+      byId('railMaxPwm').value = pwm; await sendDataToESP32(`RAIL_SPD:${pwm}`);
+    });
+    byId('btnRailZero').addEventListener('click', async () => { byId('slider-RAIL').value = 0; await sendDataToESP32('RAIL_ZERO:0'); });
+
+    const NODE_URL = new URLSearchParams(location.search).get('node') || (location.protocol.startsWith('http') ? location.origin : 'http://127.0.0.1:8765');
+    const STREAM_MIN_MS = 50, MOVE_DEADBAND = { RAIL: 0.05, def: 0.2 };
+    const JOINT_LIMITS = { RAIL: [0, 83.5], BASE: [0, 180], ARM1: [15, 135], ARM2: [45, 155], G_ROT: [0, 180], G_JAW: [0, 180] };
+    const clampJoint = (k, v) => Math.min(JOINT_LIMITS[k][1], Math.max(JOINT_LIMITS[k][0], v));
+    for (const k in JOINT_LIMITS) byId('lim-' + k).textContent = `${JOINT_LIMITS[k][0]}\u2013${JOINT_LIMITS[k][1]}`;
+    let WS = null, S = null, tip = null, info = {}, lastMsg = 0, nodeUp = false, streamOn = false, inflight = 0;
+    const streamSent = {}, streamT = {}, topAnim = { rail: null, base: null, R: null };
+
+    // Mode & Speed Controls
+    function highlightMode(mode) {
+      document.querySelectorAll('.mode-btn').forEach(b => {
+        const active = b.dataset.mode === mode;
+        b.className = 'mode-btn px-2.5 py-1 rounded-lg font-bold text-[11px] uppercase transition ' +
+          (active ? 'bg-sky-600 text-white shadow' : 'bg-slate-800 hover:bg-slate-700 text-slate-300');
+      });
+    }
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const m = btn.dataset.mode; highlightMode(m);
+        await fetch(NODE_URL + '/mode', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({mode: m}) }).catch(() => {});
+        logToTerminal(`[MODE] Switched to ${m.toUpperCase()}`, 'text-sky-300');
+      });
+    });
+    byId('speedSlider').addEventListener('input', e => {
+      const pct = parseInt(e.target.value, 10);
+      byId('speedLabel').textContent = pct + '%';
+      fetch(NODE_URL + '/speed', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({scale: pct / 100.0}) }).catch(() => {});
+      if (bleRx) sendDataToESP32(`SPD_SCALE:${pct}`, true);
+    });
+
+    // Live camera JPEG polling
+    const camFeed = byId('camFeed'), camPlaceholder = byId('camPlaceholder');
+    setInterval(async () => {
+      if (!nodeUp) return;
+      try {
+        const res = await fetch(NODE_URL + '/frame.jpg?t=' + Date.now());
+        if (res.status === 200) {
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          if (camFeed.dataset.objUrl) URL.revokeObjectURL(camFeed.dataset.objUrl);
+          camFeed.dataset.objUrl = url; camFeed.src = url;
+          camFeed.classList.remove('hidden'); camPlaceholder.classList.add('hidden');
+        }
+      } catch (e) {}
+    }, 160);
+
+    byId('tipPanel').innerHTML = [['readoutX', 'X mm'], ['readoutY', 'Y mm'], ['readoutZ', 'Z mm'], ['readoutPsi', 'Yaw deg'], ['readoutR', 'Reach R'], ['readoutV', 'Tip mm/s']]
+      .map(([id, l]) => `<div><div class="text-[10px] text-slate-400 uppercase">${l}</div><div id="${id}" class="mono text-sm font-bold text-white">--</div></div>`).join('');
+
+    function computeFK() {
+      if (!S || !tip) return {};
+      const t1 = S.ARM1 * Math.PI / 180, t2 = S.ARM2 * Math.PI / 180;
+      return { rail_mm: S.RAIL * 10, base_deg: S.BASE, t1_deg: S.ARM1, t2_deg: S.ARM2, R: L1_MM * Math.cos(t1) + L2_MM * Math.cos(t2) + L_WRIST_MM, X: tip.x, Y: tip.y, Z: tip.z };
+    }
+    const servoCmd = k => (S && S[k] != null) ? (CAL[k] ? kinToServo(k, S[k]) : S[k]) : null;
+
+    function refreshView() {
+      if (!S || !tip) return;
+      for (const k of KEYS) {
+        const v = servoCmd(k); if (v === null) continue;
+        byId('slider-' + k).value = v; const num = byId('num-' + k);
+        num.value = v.toFixed(1); num.classList.toggle('text-rose-400', clampJoint(k, v) !== v);
+      }
+      const fk = computeFK();
+      byId('readoutX').textContent = tip.x.toFixed(1); byId('readoutY').textContent = tip.y.toFixed(1);
+      byId('readoutZ').textContent = tip.z.toFixed(1); byId('readoutPsi').textContent = tip.psi.toFixed(1);
+      byId('readoutR').textContent = fk.R.toFixed(1); byId('readoutV').textContent = (info.speed || 0).toFixed(1);
+      const st = byId('nodeStatus'); st.textContent = info.status || '';
+      st.className = (info.halted || (info.status || '').startsWith('aborted')) ? 'text-rose-400' : 'text-slate-400';
+      const g = info.target;
+      byId('nodeTarget').textContent = g ? `target: ${g.x.toFixed(0)}, ${g.y.toFixed(0)}, ${g.z.toFixed(0)}, yaw ${g.psi.toFixed(0)}` : 'target: --';
+      if (info.mode) highlightMode(info.mode);
+      if (info.vision_state) byId('visionState').textContent = info.vision_state;
+      if (info.vision_sees)  byId('visionSees').textContent  = info.vision_sees;
+    }
+
+    function drawArmCanvas(fk) {
+      const rect = armCanvas.parentElement.getBoundingClientRect(), w = Math.floor(rect.width), h = Math.floor(rect.height);
+      if (!w || !h || fk.t1_deg === undefined) return;
+      if (armCanvas.width !== w || armCanvas.height !== h) { armCanvas.width = w; armCanvas.height = h; }
+      const W = armCanvas.width, H = armCanvas.height; ctx.clearRect(0, 0, W, H);
+      const scale = Math.min((W - 24) / 493.0, (H - 28) / 430.0), originX = 12 + 150.0 * scale, originY = H - 20;
+      const toScreen = (r, z) => [originX + r * scale, originY - z * scale];
+      ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+      for (let r = 0; r <= 350; r += 50) { const [sx] = toScreen(r, 0); ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, H); ctx.stroke(); }
+      for (let z = -50; z <= 250; z += 50) { const [, sy] = toScreen(0, z); ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(W, sy); ctx.stroke(); }
+      if (WS) {
+        ctx.beginPath(); WS.side.forEach(([r, z], i) => { const [sx, sy] = toScreen(r, z); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); }); ctx.closePath();
+        ctx.fillStyle = 'rgba(56,189,248,0.12)'; ctx.fill(); ctx.strokeStyle = 'rgba(56,189,248,0.75)'; ctx.lineWidth = 1.2; ctx.stroke();
+      }
+      const t1 = fk.t1_deg * Math.PI / 180.0, t2 = fk.t2_deg * Math.PI / 180.0;
+      const pBase0 = [0, 0], pShoulder = [0, L0_MM], pElbow = [L1_MM * Math.cos(t1), L0_MM + L1_MM * Math.sin(t1)];
+      const pWristBolt = [pElbow[0] + L2_MM * Math.cos(t2), pElbow[1] - L2_MM * Math.sin(t2)];
+      const pGripAxis = [pWristBolt[0] + L_WRIST_MM, pWristBolt[1]], pFingertip = [pGripAxis[0], pGripAxis[1] - L_DROP_MM];
+      const drawLink = (a, b, col, lw) => { const [xA, yA] = toScreen(...a), [xB, yB] = toScreen(...b); ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(xA, yA); ctx.lineTo(xB, yB); ctx.stroke(); };
+      drawLink(pBase0, pShoulder, '#eab308', 6); drawLink(pShoulder, pElbow, '#ef4444', 6);
+      drawLink(pElbow, pWristBolt, '#06b6d4', 6); drawLink(pWristBolt, pGripAxis, '#4ade80', 4); drawLink(pGripAxis, pFingertip, '#4ade80', 4);
+      [pShoulder, pElbow, pWristBolt, pGripAxis, pFingertip].forEach((pt, i) => { const [px, py] = toScreen(...pt); ctx.fillStyle = i === 4 ? '#4ade80' : '#fff'; ctx.beginPath(); ctx.arc(px, py, 4.5, 0, Math.PI * 2); ctx.fill(); });
+    }
+
+    function renderTop() {
+      const rect = topCanvas.parentElement.getBoundingClientRect(), w = Math.floor(rect.width), h = Math.floor(rect.height);
+      if (!w || !h || topAnim.rail === null) return;
+      if (topCanvas.width !== w || topCanvas.height !== h) { topCanvas.width = w; topCanvas.height = h; }
+      const W = topCanvas.width, H = topCanvas.height, c = topCtx; c.clearRect(0, 0, W, H);
+      const padL = 10, padR = 10, padB = 28, padT = 30, SWING_MM = 320, midY = padT + (H - padB - padT) / 2;
+      const scale = Math.min((W - padL - padR) / (RAIL_MAX_MM + 2 * SWING_MM), (H - padT - padB) / (2 * SWING_MM));
+      const x0 = (W - (RAIL_MAX_MM + 2 * SWING_MM) * scale) / 2, toS = (x, y) => [x0 + (x + SWING_MM) * scale, midY - y * scale];
+      if (WS) {
+        const T = WS.top, k = WS.keepout; c.fillStyle = 'rgba(56,189,248,0.16)';
+        for (const [iy, a, b] of T.runs) { const [sx, sy] = toS(T.x0 + a * T.cell, T.y0 + (iy + 1) * T.cell); c.fillRect(sx, sy, (b - a + 1) * T.cell * scale + 0.5, T.cell * scale + 0.5); }
+        const [rx0, rcy] = toS(k.x0, 0), [rx1] = toS(k.x1, 0), rs = k.radius * scale;
+        c.fillStyle = 'rgba(244,63,94,0.2)'; c.beginPath(); c.arc(rx0, rcy, rs, Math.PI / 2, 3 * Math.PI / 2); c.arc(rx1, rcy, rs, -Math.PI / 2, Math.PI / 2); c.closePath(); c.fill();
+      }
+      const [r0x, r0y] = toS(0, 0), [r1x] = toS(RAIL_MAX_MM, 0);
+      c.strokeStyle = '#475569'; c.lineWidth = 6; c.lineCap = 'round'; c.beginPath(); c.moveTo(r0x, r0y); c.lineTo(r1x, r0y); c.stroke();
+      const cx = topAnim.rail, bRad = topAnim.base * Math.PI / 180, R = topAnim.R, [px, py] = toS(cx, 0), [tx, ty] = toS(cx + R * Math.sin(bRad), R * Math.cos(bRad));
+      c.strokeStyle = '#ef4444'; c.lineWidth = 5; c.beginPath(); c.moveTo(px, py); c.lineTo(tx, ty); c.stroke();
+      c.fillStyle = '#eab308'; c.beginPath(); c.arc(px, py, 7, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#4ade80'; c.beginPath(); c.arc(tx, ty, 5, 0, Math.PI * 2); c.fill();
+      topInfo.textContent = `RAIL ${(cx / 10).toFixed(1)} cm | BASE ${topAnim.base.toFixed(1)}°`;
+    }
+
+    function renderLoop() {
+      const fk = computeFK();
+      if (fk.X !== undefined) {
+        drawArmCanvas(fk);
+        const tgt = { rail: fk.rail_mm, base: fk.base_deg, R: fk.R };
+        if (topAnim.rail === null) Object.assign(topAnim, tgt);
+        for (const k of ['rail', 'base', 'R']) { const d = tgt[k] - topAnim[k]; topAnim[k] = Math.abs(d) > 0.05 ? topAnim[k] + d * 0.25 : tgt[k]; }
+        renderTop();
+      }
+      requestAnimationFrame(renderLoop);
+    }
+    requestAnimationFrame(renderLoop);
+
+    function setNode(state, text) { byId('nodeDot').className = 'w-2.5 h-2.5 rounded-full inline-block ' + { on: 'bg-emerald-400', stale: 'bg-amber-400', off: 'bg-rose-500' }[state]; byId('nodeText').textContent = text; }
+    function setStream(on, quiet) {
+      streamOn = on; for (const k in streamSent) delete streamSent[k];
+      const b = byId('btnStream'); b.textContent = 'Stream to ESP: ' + (on ? 'ON' : 'OFF');
+      b.className = 'px-3 py-1 rounded-lg border font-bold text-[11px] uppercase tracking-wider transition ' + (on ? 'border-emerald-500/50 bg-emerald-600 hover:bg-emerald-500 text-white' : 'border-slate-600 bg-slate-800 hover:bg-slate-700 text-white');
+      if (on) fetch(NODE_URL + '/resume', { method: 'POST' }).catch(() => {});
+      if (!quiet) logToTerminal(on ? '[STREAM] ON: arm follows node.' : '[STREAM] OFF', 'text-amber-300');
+    }
+    byId('btnStream').addEventListener('click', () => { if (!streamOn && !bleRx) { logToTerminal('[STREAM] Connect Bluetooth first.', 'text-rose-400'); return; } setStream(!streamOn); });
+
+    function streamToESP() {
+      if (!streamOn) return;
+      if (!bleRx) { setStream(false, true); return; }
+      const moving = info.status === 'moving', now = performance.now();
+      for (const k of KEYS) {
+        let v = servoCmd(k); if (v === null) continue;
+        v = +clampJoint(k, v).toFixed(1);
+        const prev = streamSent[k];
+        if (v === prev || (moving && prev !== undefined && Math.abs(v - prev) < (MOVE_DEADBAND[k] ?? MOVE_DEADBAND.def))) continue;
+        if (now - (streamT[k] || 0) < STREAM_MIN_MS || inflight > 8) continue;
+        streamSent[k] = v; streamT[k] = now; inflight++;
+        Promise.resolve(sendDataToESP32(`${k}:${v}`, true)).finally(() => inflight--);
+      }
+    }
+
+    async function loadWorkspace() {
+      for (let i = 0; i < 60 && !WS; i++) {
+        try { const j = await (await fetch(NODE_URL + '/workspace')).json(); if (j.ready) { WS = j; return; } } catch (e) {}
+        await new Promise(r => setTimeout(r, 1000));
+      }
+    }
+
+    (function connectNode() {
+      const es = new EventSource(NODE_URL + '/events');
+      es.onopen = () => { nodeUp = true; setNode('on', 'connected'); loadWorkspace(); if (streamOn) setStream(false, true); logToTerminal(`[NODE] Connected to ${NODE_URL}`, 'text-emerald-400'); };
+      es.onmessage = ev => { try { const m = JSON.parse(ev.data); S = m.gui; tip = m.tip; info = m; lastMsg = performance.now(); refreshView(); streamToESP(); } catch (e) {} };
+      es.onerror = () => { nodeUp = false; setNode('off', 'offline'); if (streamOn) setStream(false, true); };
+    })();
+    setInterval(() => { if (nodeUp) setNode(performance.now() - lastMsg > 1000 ? 'stale' : 'on', performance.now() - lastMsg > 1000 ? 'no data' : 'connected'); }, 250);
+
+    async function emergencyStop() {
+      setStream(false, true); fetch(NODE_URL + '/estop', { method: 'POST' }).catch(() => {});
+      logToTerminal('[E-STOP] STOP:0 sent.', 'text-rose-400 font-bold'); await sendDataToESP32('STOP:0');
+    }
+    byId('estopBtn').addEventListener('click', emergencyStop);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') emergencyStop(); });
+
+    (function railJogUI() {
+      let timer = null;
+      const pwm = () => Math.min(255, Math.max(20, parseInt(byId('railJogPwm').value, 10) || 120));
+      const stop = (send = true) => { if (timer) { clearInterval(timer); timer = null; if (send) sendDataToESP32('RAIL_JOG:0'); } };
+      const start = dir => { stop(false); const tick = () => sendDataToESP32(`RAIL_JOG:${dir * pwm()}`, true); tick(); timer = setInterval(tick, 100); };
+      for (const [id, dir] of [['btnJogNeg', -1], ['btnJogPos', 1]]) {
+        const b = byId(id); b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); start(dir); });
+        ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => b.addEventListener(ev, () => stop()));
+      }
+      window.addEventListener('blur', () => stop());
+      byId('btnRailHome').addEventListener('click', () => sendDataToESP32('RAIL_HOME:0'));
+      byId('btnRailTest').addEventListener('click', () => sendDataToESP32('RAIL_TEST:0'));
+      byId('btnRailCounts').addEventListener('click', () => sendDataToESP32('RAIL_COUNTS:0'));
+    })();
+  </script>
+</body>
+</html>
