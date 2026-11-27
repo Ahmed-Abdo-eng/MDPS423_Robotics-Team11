@@ -119,11 +119,11 @@
   <script>
     // Arm geometry, same as fwd.py: L2 (shoulder height), L3, L4, L5 (wrist offset), L6 (tool drop); rail length from ik.py
     const RAIL_MAX_MM = 835.0;
-    const L0_MM       = 100.0;
-    const L1_MM       = 150.0;
-    const L2_MM       = 150.0;
-    const L_WRIST_MM  = 20.0;
-    const L_DROP_MM   = 80.0;
+    const L0_MM       = 150.0;     // fwd.py L2 (shoulder height above the rail axis)
+    const L1_MM       = 148.0;     // fwd.py L3 (arm1)
+    const L2_MM       = 160.0;     // fwd.py L4 (arm2)
+    const L_WRIST_MM  = 35.45;     // fwd.py L5 (wrist offset)
+    const L_DROP_MM   = 148.23;    // fwd.py L6 (tool drop)
 
     const KEYS = ['RAIL', 'BASE', 'ARM1', 'ARM2', 'G_ROT', 'G_JAW'];
     const SERVO_KEYS = ['BASE', 'ARM1', 'ARM2', 'G_ROT', 'G_JAW'];
@@ -639,7 +639,7 @@
     function streamToESP() {
       if (!streamOn) return;
       if (!bleRx) { setStream(false, true); logToTerminal('[STREAM] Bluetooth lost, stream off.', 'text-rose-400'); return; }
-      const moving = info.status === 'moving', now = performance.now();
+      const moving = info.moving === true || info.status === 'moving', now = performance.now();
       for (const k of KEYS) {
         let v = servoCmd(k); if (v === null) continue;
         v = +clampJoint(k, v).toFixed(1);   // never send outside JOINT_LIMITS

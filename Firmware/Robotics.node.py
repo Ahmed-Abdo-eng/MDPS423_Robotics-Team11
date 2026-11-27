@@ -12,6 +12,7 @@ import numpy as np
 from fwd import fk, pose          # forward kinematics
 from ik import ik, IKError        # inverse kinematics
 import workspace                  # tip workspace for the dashboard
+from Path_plan import plan_pick_place, PlanError   # pick-and-place planner
 
 HOST, PORT = "127.0.0.1", 5005            # CV script connects here (use "0.0.0.0" for another PC)
 GUI_HOST, GUI_PORT = "127.0.0.1", 8765    # browser GUI: open http://127.0.0.1:8765/
@@ -97,6 +98,7 @@ class Motion:
         self.halted = False
         self.speed = 0.0
         self.seq = 0               # +1 per accepted target (lets clients tell a new move from a stale frame)
+        self.last_tick = None      # (monotonic time, tip) of the previous tick, for the speed estimate
 
     def command(self, msg):
         """msg: {"x":..., "y":..., "z":..., "psi":...} world frame (mm, deg). Validates, then queues the move."""
@@ -133,10 +135,58 @@ class Motion:
             self.seq += 1
         return {"ok": True, **{k: float(v) for k, v in sol.items()}}
 
-    def tick(self):
+    def command_pick_place(self, msg):
+        """msg: {"pick": {x, y, z}, "place": {x, y[, z]}} world frame, mm. Plans from the current state."""
+        try:
+            pick, place = msg["pick"], msg["place"]
+            for k in ("x", "y", "z"):
+                float(pick[k])
+            for k in ("x", "y"):
+                float(place[k])
+        except (KeyError, TypeError, ValueError):
+            return {"ok": False, "error": "need pick {x, y, z} and place {x, y[, z]}"}
+
+        with self.lock:
+            if self.halted:
+                return {"ok": False, "error": "halted by E-stop (switch Stream on in the GUI to resume)"}
+            if self.job is not None:
+                return {"ok": False, "error": "busy: a move is already running"}
+            start = dict(self.joints, jaw=self.jaw)
+        try:
+            plan = plan_pick_place(start, pick, place)
+        except PlanError as e:
+            return {"ok": False, "error": str(e)}
+
+        with self.lock:
+            self.job = {"plan": plan, "t0": time.monotonic()}
+            self.status = "pick & place"
+            self.seq += 1
+        return {"ok": True, "duration": round(plan.T, 2), "segments": [[n, round(t, 2)] for n, t in plan.summary()]}
+
+    def _tick_plan(self, job, now):
+        plan, t = job["plan"], now - job["t0"]
+        state, seg = plan.at(min(max(t, 0.0), plan.T))
+        self.joints = {k: float(state[k]) for k in JOINTS}
+        if state["jaw"] is not None:
+            self.jaw = float(state["jaw"])
+        self.tip, self.psi = fk_pose(self.joints)
+        self.status = seg.name
+        self.target = {**(plan.pick if seg.goal == "pick" else plan.place), "psi": 0.0}
+        if self.last_tick is None or now <= self.last_tick[0]:
+            self.speed = 0.0
+        else:
+            self.speed = float(np.linalg.norm(self.tip - self.last_tick[1]) / (now - self.last_tick[0]))
+        self.last_tick = (now, self.tip.copy())
+        if t >= plan.T:
+            self.job, self.status, self.speed = None, "idle", 0.0
+
+    def tick(self, now=None):
         with self.lock:
             job = self.job
-            if job and not self.halted:
+            now = time.monotonic() if now is None else now
+            if job and "plan" in job and not self.halted:
+                self._tick_plan(job, now)
+            elif job and not self.halted:
                 t = time.monotonic() - job["t0"]
                 s, v = job["prof"].at(t)
                 done = t >= job["prof"].T
@@ -172,6 +222,7 @@ class Motion:
             "t": round(time.time(), 3),
             "status": self.status,
             "halted": self.halted,
+            "moving": self.job is not None and not self.halted,   # true for the whole of a move or pick & place
             "seq": self.seq,
             "speed": round(self.speed, 2),
             "joints": {k: round(v, 3) for k, v in self.joints.items()},
@@ -301,7 +352,7 @@ def handle_client(conn, addr):
                 try:
                     msg = json.loads(line)
                     print("target:", msg)
-                    reply = motion.command(msg)
+                    reply = motion.command_pick_place(msg) if "pick" in msg else motion.command(msg)
                 except json.JSONDecodeError:
                     reply = {"ok": False, "error": "bad JSON"}
                 if not reply["ok"]:
