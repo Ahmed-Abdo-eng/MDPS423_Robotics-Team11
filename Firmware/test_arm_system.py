@@ -18,12 +18,18 @@ DEFAULT_START = {
     "jaw": None,
 }
 
+# 4 items into -Y bins + 1 item into 'others' bin at x = RAIL_D + 200mm = 1035.0mm
 JOBS = [
-    {"label": "Job 1 (+y -> -y)", "pick": {"x": 200.0, "y": 200.0, "z": 5.0}, "place": {"x": 250.0, "y": -150.0, "z": 100.0}},
-    {"label": "Job 2 (+y -> -y)", "pick": {"x": 320.0, "y": 210.0, "z": 5.0}, "place": {"x": 420.0, "y": -150.0, "z": 100.0}},
-    {"label": "Job 3 (+y -> -y)", "pick": {"x": 450.0, "y": 190.0, "z": 5.0}, "place": {"x": 580.0, "y": -150.0, "z": 100.0}},
-    {"label": "Job 4 (+y -> -y)", "pick": {"x": 600.0, "y": 220.0, "z": 5.0}, "place": {"x": 720.0, "y": -150.0, "z": 100.0}},
-{"label": "Job 5 (others past rail end +20cm)", "pick": {"x": 300.0, "y": 200.0, "z": 50.0}, "place": {"x": 1035.0, "y": 0.0, "z": 100.0}},]
+    {"label": "Job 1 (+y -> -y)", "pick": {"x": 200.0, "y": 200.0, "z": 50.0}, "place": {"x": 250.0, "y": -150.0, "z": 100.0}},
+    {"label": "Job 2 (+y -> -y)", "pick": {"x": 320.0, "y": 210.0, "z": 50.0}, "place": {"x": 420.0, "y": -150.0, "z": 100.0}},
+    {"label": "Job 3 (+y -> -y)", "pick": {"x": 450.0, "y": 190.0, "z": 50.0}, "place": {"x": 580.0, "y": -150.0, "z": 100.0}},
+    {"label": "Job 4 (+y -> -y)", "pick": {"x": 600.0, "y": 220.0, "z": 50.0}, "place": {"x": 720.0, "y": -150.0, "z": 100.0}},
+    {"label": "Job 5 (others @ x=1035mm)", "pick": {"x": 300.0, "y": 200.0, "z": 50.0}, "place": {"x": 1035.0, "y": 0.0, "z": 100.0}},
+]
+
+
+def np_round(arr):
+    return [round(float(x), 1) for x in arr]
 
 
 def dry_run_plans(jobs: list[dict]) -> None:
@@ -43,10 +49,6 @@ def dry_run_plans(jobs: list[dict]) -> None:
         tip_xyz, _ = pose(fk(*(end_st[k] for k in K[:5])))
         print("  final tip:", np_round(tip_xyz), "end state:", {k: round(v, 2) if v is not None else None for k, v in end_st.items()})
         state = end_st
-
-
-def np_round(arr):
-    return [round(float(x), 1) for x in arr]
 
 
 def send_job(sock: socket.socket, payload: dict) -> dict:
@@ -79,7 +81,7 @@ def stream_to_node(host: str, port: int, jobs: list[dict], pause: float) -> None
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Test Path_plan.py locally or stream jobs to Robotics.node.py.")
+    parser = argparse.ArgumentParser(description="Test Path_plan.py locally or stream jobs to node.")
     parser.add_argument("--dry-run", action="store_true", help="Compute plans locally without connecting to TCP port 5005")
     parser.add_argument("--host", default=DEFAULT_HOST, help=f"Node TCP host (default: {DEFAULT_HOST})")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"Node TCP port (default: {DEFAULT_PORT})")

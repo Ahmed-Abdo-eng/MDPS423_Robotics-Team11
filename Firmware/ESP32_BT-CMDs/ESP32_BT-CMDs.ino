@@ -1,7 +1,9 @@
 /*
- * WILLY WONKA - ESP32 Actuator & PID Rail Controller
+ * WILLY WONKA - ESP32 Automated Dashboard Controller (No Manual Control)
  *
  *   Servos : 5 hobby servos on distinct GPIOs via LEDC PWM (50 Hz)
+ *            G_ROT: 0 deg = OPEN, 180 deg = CLOSE
+ *            G_JAW: 180 deg = OPEN, 0 deg = CLOSE
  *   Rail   : L298N + DC motor + quadrature encoder, closed-loop PID
  *   Link   : BLE UART (WILLY_WONKA) + USB Serial (115200 baud)
  */
@@ -13,14 +15,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-// ============================================================
-// Configuration (verify pins & calibration against your hardware)
-// ============================================================
 namespace Config {
 
 constexpr int LED_PIN = 2;
 
-// BLE UART (Nordic UART style)
 constexpr char DEVICE_NAME[]  = "WILLY_WONKA";
 constexpr char SERVICE_UUID[] = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
 constexpr char RX_CHAR_UUID[] = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
@@ -34,7 +32,6 @@ constexpr int SERVO_PIN_ARM2  = 23;
 constexpr int SERVO_PIN_G_ROT = 14;
 constexpr int SERVO_PIN_G_JAW = 13;
 
-// Servo PWM: 50 Hz, 14-bit
 constexpr uint32_t SERVO_PWM_HZ    = 50;
 constexpr uint8_t  SERVO_PWM_BITS  = 14;
 constexpr uint16_t SERVO_MIN_US    = 500;
@@ -55,7 +52,7 @@ constexpr bool MOTOR_INVERT = false;
 
 // Quadrature encoder (x4 ISR)
 constexpr int ENC_A = 32;
-constexpr int ENC_B = 35;   // input-only on ESP32; use external/board pull-up if needed
+constexpr int ENC_B = 35;
 constexpr bool ENC_INVERT = true;
 
 // Rail geometry & PID
@@ -63,7 +60,6 @@ constexpr float COUNTS_PER_MM  = 18.75f;
 constexpr float RAIL_LENGTH_MM = 835.0f;   // matches ik.py RAIL_D (83.5 cm)
 constexpr uint32_t RAIL_PERIOD_MS = 10;    // 100 Hz control loop
 
-constexpr uint32_t JOG_TIMEOUT_MS    = 300;
 constexpr int      HOME_DUTY         = 1000;
 constexpr int32_t  HOME_STALL_COUNTS = 5;
 constexpr uint32_t HOME_STALL_MS     = 400;
@@ -78,6 +74,14 @@ constexpr int      DIR_CHECK_DUTY    = 250;
 constexpr float    DIR_WRONG_MM      = 8.0f;
 constexpr bool     DEBUG_RAIL        = true;
 
+// Coupled gripper sweep (G_ROT & G_JAW across 0..180 deg at a fixed speed)
+constexpr uint32_t GRIPPER_TICK_MS    = 20;
+constexpr float    GRIPPER_STEP_SCALE = 0.4f;
+constexpr float    GRIPPER_ROT_OPEN   = 0.0f;
+constexpr float    GRIPPER_ROT_CLOSE  = 180.0f;
+constexpr float    GRIPPER_JAW_OPEN   = 180.0f;
+constexpr float    GRIPPER_JAW_CLOSE  = 0.0f;
+
 } // namespace Config
 
 static float clampf(float v, float lo, float hi) {
@@ -87,7 +91,7 @@ static float clampf(float v, float lo, float hi) {
 void sendBLEMessage(const String& message);
 
 // ============================================================
-// Servos
+// Servos & Coupled Gripper
 // ============================================================
 struct ServoDef {
     const char* name;
@@ -102,16 +106,24 @@ const ServoDef SERVOS[] = {
     { "G_JAW", Config::SERVO_PIN_G_JAW },
 };
 constexpr size_t NUM_SERVOS = sizeof(SERVOS) / sizeof(SERVOS[0]);
+constexpr size_t IDX_GROT = 3;
+constexpr size_t IDX_GJAW = 4;
 
-constexpr uint32_t SERVO_TICK_MS    = 20;
-constexpr float    SERVO_STEP_SCALE = 0.5f;
-constexpr uint8_t  DEFAULT_SPEED    = 10;
+float servoCur[NUM_SERVOS];
+float servoTgt[NUM_SERVOS];
+bool  servoKnown[NUM_SERVOS];
+bool  directStreamMode = true;   // always immediate for dashboard trajectory streaming
 
-float    servoCur[NUM_SERVOS];
-float    servoTgt[NUM_SERVOS];
-uint8_t  servoSpd[NUM_SERVOS];
-bool     servoKnown[NUM_SERVOS];
-uint32_t servoLastTick = 0;
+struct GripperCtl {
+    bool     active    = false;
+    bool     opening   = true;
+    float    rot_deg   = Config::GRIPPER_ROT_OPEN;
+    float    jaw_deg   = Config::GRIPPER_JAW_OPEN;
+    float    rot_tgt   = Config::GRIPPER_ROT_OPEN;
+    float    jaw_tgt   = Config::GRIPPER_JAW_OPEN;
+    uint8_t  speed     = 5;       // 1..10 fixed sweep speed
+    uint32_t last_tick = 0;
+} gripper;
 
 uint32_t servoUsToDuty(float us) {
     const float periodUs = 1000000.0f / (float)Config::SERVO_PWM_HZ;
@@ -120,58 +132,97 @@ uint32_t servoUsToDuty(float us) {
 }
 
 void servoWriteAngle(size_t i, float angle) {
+    angle = clampf(angle, 0.0f, Config::SERVO_RANGE_DEG);
     float span = (float)(Config::SERVO_MAX_US - Config::SERVO_MIN_US);
     float us   = (float)Config::SERVO_MIN_US + span * angle / Config::SERVO_RANGE_DEG;
     ledcWrite(SERVOS[i].pin, servoUsToDuty(us));
+}
+
+void syncGripperServoState() {
+    servoTgt[IDX_GROT]   = gripper.rot_tgt;
+    servoTgt[IDX_GJAW]   = gripper.jaw_tgt;
+    servoCur[IDX_GROT]   = gripper.rot_deg;
+    servoCur[IDX_GJAW]   = gripper.jaw_deg;
+    servoKnown[IDX_GROT] = true;
+    servoKnown[IDX_GJAW] = true;
+    servoWriteAngle(IDX_GROT, gripper.rot_deg);
+    servoWriteAngle(IDX_GJAW, gripper.jaw_deg);
+}
+
+void gripperOpen() {
+    if (!servoKnown[IDX_GROT]) gripper.rot_deg = Config::GRIPPER_ROT_CLOSE;
+    if (!servoKnown[IDX_GJAW]) gripper.jaw_deg = Config::GRIPPER_JAW_CLOSE;
+    gripper.opening   = true;
+    gripper.rot_tgt   = Config::GRIPPER_ROT_OPEN;
+    gripper.jaw_tgt   = Config::GRIPPER_JAW_OPEN;
+    gripper.active    = true;
+    gripper.last_tick = millis();
+    syncGripperServoState();
+}
+
+void gripperClose() {
+    if (!servoKnown[IDX_GROT]) gripper.rot_deg = Config::GRIPPER_ROT_OPEN;
+    if (!servoKnown[IDX_GJAW]) gripper.jaw_deg = Config::GRIPPER_JAW_OPEN;
+    gripper.opening   = false;
+    gripper.rot_tgt   = Config::GRIPPER_ROT_CLOSE;
+    gripper.jaw_tgt   = Config::GRIPPER_JAW_CLOSE;
+    gripper.active    = true;
+    gripper.last_tick = millis();
+    syncGripperServoState();
+}
+
+void gripperUpdate() {
+    if (!gripper.active) return;
+    uint32_t now = millis();
+    if (now - gripper.last_tick < Config::GRIPPER_TICK_MS) return;
+    gripper.last_tick = now;
+
+    float step = (float)gripper.speed * Config::GRIPPER_STEP_SCALE;
+
+    float rotDiff = gripper.rot_tgt - gripper.rot_deg;
+    if (fabsf(rotDiff) <= step) gripper.rot_deg = gripper.rot_tgt;
+    else gripper.rot_deg += (rotDiff > 0.0f ? step : -step);
+
+    float jawDiff = gripper.jaw_tgt - gripper.jaw_deg;
+    if (fabsf(jawDiff) <= step) gripper.jaw_deg = gripper.jaw_tgt;
+    else gripper.jaw_deg += (jawDiff > 0.0f ? step : -step);
+
+    syncGripperServoState();
+
+    if (gripper.rot_deg == gripper.rot_tgt && gripper.jaw_deg == gripper.jaw_tgt) {
+        gripper.active = false;
+        sendBLEMessage(gripper.opening ? "OK GRIPPER_OPEN\n" : "OK GRIPPER_CLOSE\n");
+    }
 }
 
 void servosInit() {
     for (size_t i = 0; i < NUM_SERVOS; i++) {
         servoCur[i]   = 90.0f;
         servoTgt[i]   = 90.0f;
-        servoSpd[i]   = DEFAULT_SPEED;
         servoKnown[i] = false;
-
         ledcAttachChannel(SERVOS[i].pin, Config::SERVO_PWM_HZ, Config::SERVO_PWM_BITS,
                           Config::SERVO_LEDC_CH0 + (int)i);
         ledcWrite(SERVOS[i].pin, 0);
     }
-    servoLastTick = millis();
 }
 
 void servoSetTarget(size_t i, float angle) {
+    if ((i == IDX_GROT || i == IDX_GJAW) && gripper.active) return;
     angle = clampf(angle, 0.0f, Config::SERVO_RANGE_DEG);
-    servoTgt[i] = angle;
-    if (!servoKnown[i]) {
-        servoCur[i]   = angle;
-        servoKnown[i] = true;
-        servoWriteAngle(i, angle);
-    }
-}
-
-void servoSetSpeed(size_t i, float value) {
-    servoSpd[i] = (uint8_t)clampf(value, 1.0f, 10.0f);
+    servoTgt[i]   = angle;
+    servoCur[i]   = angle;
+    servoKnown[i] = true;
+    if (i == IDX_GROT) { gripper.rot_tgt = angle; gripper.rot_deg = angle; }
+    if (i == IDX_GJAW) { gripper.jaw_tgt = angle; gripper.jaw_deg = angle; }
+    servoWriteAngle(i, angle);
 }
 
 void servosFreeze() {
+    gripper.active  = false;
+    gripper.rot_tgt = gripper.rot_deg;
+    gripper.jaw_tgt = gripper.jaw_deg;
     for (size_t i = 0; i < NUM_SERVOS; i++) {
         servoTgt[i] = servoCur[i];
-    }
-}
-
-void servosUpdate() {
-    uint32_t now = millis();
-    if (now - servoLastTick < SERVO_TICK_MS) return;
-    servoLastTick = now;
-
-    for (size_t i = 0; i < NUM_SERVOS; i++) {
-        if (!servoKnown[i] || servoCur[i] == servoTgt[i]) continue;
-        float step = (float)servoSpd[i] * SERVO_STEP_SCALE;
-        float diff = servoTgt[i] - servoCur[i];
-        if (diff > step)       servoCur[i] += step;
-        else if (diff < -step) servoCur[i] -= step;
-        else                   servoCur[i]  = servoTgt[i];
-        servoWriteAngle(i, servoCur[i]);
     }
 }
 
@@ -248,10 +299,8 @@ void motorBrake() {
 
 struct RailCtl {
     float kp = 20.0f, ki = 5.0f, kd = 0.5f;
-    float max_speed_mm_s = 120.0f;
     float tolerance_mm   = 0.5f;
     int   max_duty       = 800;
-    int   min_duty       = 0;
     int   stall_duty     = 400;
     uint32_t stall_timeout_ms = 700;
 
@@ -266,8 +315,6 @@ struct RailCtl {
     uint32_t stall_start_ms = 0;
     float    stall_pos = 0.0f;
 
-    bool     jogging = false;
-    uint32_t jog_last_ms = 0;
     bool     homing = false;
     uint32_t home_start_ms = 0;
     uint32_t home_move_ms  = 0;
@@ -284,7 +331,6 @@ struct RailCtl {
 
 void railStop() {
     rail.testing  = false;
-    rail.jogging  = false;
     rail.homing   = false;
     rail.enabled  = false;
     rail.integral = 0.0f;
@@ -294,17 +340,14 @@ void railStop() {
 }
 
 void railSetTarget(float mm) {
-    if (rail.testing || rail.jogging || rail.homing) motorCoast();
-    rail.dir_sign  = 0;
-    rail.testing   = false;
-    rail.jogging   = false;
-    rail.homing    = false;
-    if (!rail.enabled || rail.fault) rail.setpoint_mm = railPosMm();
-    rail.target_mm = clampf(mm, 0.0f, Config::RAIL_LENGTH_MM);
-    rail.enabled   = true;
-    rail.fault     = false;
-    rail.integral  = 0.0f;
-    rail.prev_err  = 0.0f;
+    if (rail.testing || rail.homing) motorCoast();
+    rail.dir_sign    = 0;
+    rail.testing     = false;
+    rail.homing      = false;
+    rail.target_mm   = clampf(mm, 0.0f, Config::RAIL_LENGTH_MM);
+    rail.setpoint_mm = rail.target_mm;
+    rail.enabled     = true;
+    rail.fault       = false;
     rail.stall_start_ms = 0;
 }
 
@@ -317,22 +360,9 @@ void railZero() {
     rail.fault       = false;
 }
 
-void railJog(int duty) {
-    if (duty == 0) { railStop(); return; }
-    rail.enabled  = false;
-    rail.testing  = false;
-    rail.homing   = false;
-    rail.fault    = false;
-    rail.integral = 0.0f;
-    rail.jogging  = true;
-    rail.jog_last_ms = millis();
-    motorDrive(duty);
-}
-
 void railHome() {
     rail.enabled  = false;
     rail.testing  = false;
-    rail.jogging  = false;
     rail.fault    = false;
     rail.integral = 0.0f;
     rail.homing   = true;
@@ -353,7 +383,6 @@ void railHomeUpdate(uint32_t now) {
         sendBLEMessage("OK RAIL_HOME\n");
         return;
     }
-
     if (now - rail.home_start_ms > Config::HOME_TIMEOUT_MS) {
         rail.homing = false;
         motorCoast();
@@ -364,7 +393,6 @@ void railHomeUpdate(uint32_t now) {
 
 void railTestStart() {
     rail.enabled  = false;
-    rail.jogging  = false;
     rail.homing   = false;
     rail.fault    = false;
     rail.integral = 0.0f;
@@ -376,12 +404,10 @@ void railTestStart() {
 
 void railTestUpdate(uint32_t now) {
     if (now - rail.test_start_ms < Config::TEST_MS) return;
-
     rail.testing = false;
     motorCoast();
     int32_t delta = railCounts() - rail.test_ref_counts;
     char msg[48];
-
     if (abs(delta) < Config::TEST_MIN_COUNTS) {
         snprintf(msg, sizeof msg, "ERR TEST_NO_MOVE counts=%ld\n", (long)delta);
     } else if (delta > 0) {
@@ -400,28 +426,12 @@ void railUpdate() {
     float dt = (float)(now - rail.last_ms) / 1000.0f;
     rail.last_ms = now;
 
-    if (rail.jogging) {
-        if (Config::DEBUG_RAIL && now - rail.dbg_ms >= 200) {
-            rail.dbg_ms = now;
-            Serial.printf("[RAIL] jog counts=%ld pos=%.1fmm\n", (long)railCounts(), railPosMm());
-        }
-        if (now - rail.jog_last_ms > Config::JOG_TIMEOUT_MS) railStop();
-        return;
-    }
-    if (rail.homing) {
-        railHomeUpdate(now);
-        return;
-    }
-    if (rail.testing) {
-        railTestUpdate(now);
-        return;
-    }
+    if (rail.homing) { railHomeUpdate(now); return; }
+    if (rail.testing) { railTestUpdate(now); return; }
     if (!rail.enabled || rail.fault) return;
 
     float pos = railPosMm();
-    float step = rail.max_speed_mm_s * dt;
-    float diff = rail.target_mm - rail.setpoint_mm;
-    rail.setpoint_mm += clampf(diff, -step, step);
+    rail.setpoint_mm = rail.target_mm;
 
     if (fabsf(rail.setpoint_mm - pos) > Config::MAX_FOLLOW_ERR_MM ||
         pos < -Config::LIMIT_MARGIN_MM ||
@@ -432,8 +442,7 @@ void railUpdate() {
         return;
     }
 
-    if (fabsf(rail.target_mm - pos) <= rail.tolerance_mm &&
-        fabsf(rail.target_mm - rail.setpoint_mm) < 0.001f) {
+    if (fabsf(rail.target_mm - pos) <= rail.tolerance_mm) {
         rail.integral = 0.0f;
         rail.stall_start_ms = 0;
         motorBrake();
@@ -452,10 +461,6 @@ void railUpdate() {
 
     float out = rail.kp * err + rail.ki * rail.integral + rail.kd * deriv;
     out = clampf(out, -(float)rail.max_duty, (float)rail.max_duty);
-
-    if (rail.min_duty > 0 && fabsf(out) > 0.0f && fabsf(out) < rail.min_duty) {
-        out = (out > 0 ? 1.0f : -1.0f) * (float)rail.min_duty;
-    }
 
     if (fabsf(out) >= (float)Config::DIR_CHECK_DUTY) {
         int sgn = (out > 0.0f) ? 1 : -1;
@@ -479,8 +484,8 @@ void railUpdate() {
 
     if (Config::DEBUG_RAIL && now - rail.dbg_ms >= 200) {
         rail.dbg_ms = now;
-        Serial.printf("[RAIL] pos=%.1f sp=%.1f tgt=%.1f out=%d counts=%ld\n",
-                      pos, rail.setpoint_mm, rail.target_mm, (int)out, (long)railCounts());
+        Serial.printf("[RAIL] pos=%.1f tgt=%.1f out=%d counts=%ld\n",
+                      pos, rail.target_mm, (int)out, (long)railCounts());
     }
 
     if (fabsf(out) >= (float)rail.stall_duty) {
@@ -504,7 +509,7 @@ void railUpdate() {
 }
 
 // ============================================================
-// BLE & Command Parser (supports single or comma-joined tokens)
+// BLE & Command Parser
 // ============================================================
 NimBLECharacteristic* txCharacteristic = nullptr;
 volatile bool bleConnected = false;
@@ -523,7 +528,9 @@ void handleToken(const String& rawTok) {
     int colon = tok.indexOf(':');
     String name = (colon < 0) ? tok : tok.substring(0, colon);
     name.trim();
-    float value = (colon < 0) ? 0.0f : tok.substring(colon + 1).toFloat();
+    String arg = (colon < 0) ? "" : tok.substring(colon + 1);
+    arg.trim();
+    float value = arg.toFloat();
 
     if (name == "STOP" || name == "ESTOP") {
         servosFreeze();
@@ -531,9 +538,25 @@ void handleToken(const String& rawTok) {
         sendBLEMessage("OK STOP\n");
         return;
     }
+    if (name == "DIRECT") {
+        directStreamMode = (arg == "1" || arg == "TRUE" || arg == "ON" || value > 0.5f);
+        sendBLEMessage(directStreamMode ? "OK DIRECT_ON\n" : "OK DIRECT_OFF\n");
+        return;
+    }
+    if (name == "GRIPPER" || name == "JAW") {
+        if (arg == "OPEN" || arg == "1") gripperOpen();
+        else if (arg == "CLOSE" || arg == "0") gripperClose();
+        else sendBLEMessage("ERR BAD_GRIPPER_ARG\n");
+        return;
+    }
+    if (name == "GRIPPER_SPD") {
+        gripper.speed = (uint8_t)clampf(value, 1.0f, 10.0f);
+        sendBLEMessage("OK GRIPPER_SPD\n");
+        return;
+    }
     if (name == "RAIL") {
         if (rail.testing) { sendBLEMessage("ERR BUSY_TEST\n"); return; }
-        railSetTarget(value * 10.0f);   // cm -> mm
+        railSetTarget(value * 10.0f);
         return;
     }
     if (name == "RAIL_SPD") {
@@ -543,10 +566,6 @@ void handleToken(const String& rawTok) {
     if (name == "RAIL_ZERO") {
         railZero();
         sendBLEMessage("OK RAIL_ZERO\n");
-        return;
-    }
-    if (name == "RAIL_JOG") {
-        railJog((int)clampf(value * DUTY_MAX / 255.0f, -(float)DUTY_MAX, (float)DUTY_MAX));
         return;
     }
     if (name == "RAIL_HOME") {
@@ -566,12 +585,9 @@ void handleToken(const String& rawTok) {
         return;
     }
 
-    bool isSpeed = name.endsWith("_SPD");
-    String base = isSpeed ? name.substring(0, name.length() - 4) : name;
     for (size_t i = 0; i < NUM_SERVOS; i++) {
-        if (base == SERVOS[i].name) {
-            if (isSpeed) servoSetSpeed(i, value);
-            else         servoSetTarget(i, value);
+        if (name == SERVOS[i].name) {
+            servoSetTarget(i, value);
             return;
         }
     }
@@ -618,16 +634,10 @@ class CommandCallbacks : public NimBLECharacteristicCallbacks {
                 line.trim();
                 line.toUpperCase();
                 bleLen = 0;
-                Serial.print("[BLE] ");
-                Serial.println(line);
                 handleLine(line);
             } else if (c != '\r') {
-                if (bleLen < Config::MAX_COMMAND_LENGTH - 1) {
-                    bleBuf[bleLen++] = c;
-                } else {
-                    bleLen = 0;
-                    sendBLEMessage("ERR COMMAND_TOO_LONG\n");
-                }
+                if (bleLen < Config::MAX_COMMAND_LENGTH - 1) bleBuf[bleLen++] = c;
+                else { bleLen = 0; sendBLEMessage("ERR COMMAND_TOO_LONG\n"); }
             }
         }
     }
@@ -644,16 +654,10 @@ void pollUSBSerial() {
             line.trim();
             line.toUpperCase();
             usbLen = 0;
-            Serial.print("[USB] ");
-            Serial.println(line);
             handleLine(line);
         } else if (c != '\r') {
-            if (usbLen < Config::MAX_COMMAND_LENGTH - 1) {
-                usbBuf[usbLen++] = c;
-            } else {
-                usbLen = 0;
-                Serial.println("[USB] ERR COMMAND_TOO_LONG");
-            }
+            if (usbLen < Config::MAX_COMMAND_LENGTH - 1) usbBuf[usbLen++] = c;
+            else usbLen = 0;
         }
     }
 }
@@ -663,18 +667,15 @@ void initializeBLE() {
     NimBLEServer* server = NimBLEDevice::createServer();
     server->setCallbacks(new ServerCallbacks());
     NimBLEService* service = server->createService(Config::SERVICE_UUID);
-
     NimBLECharacteristic* rxCharacteristic = service->createCharacteristic(
         Config::RX_CHAR_UUID,
         NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR
     );
     rxCharacteristic->setCallbacks(new CommandCallbacks());
-
     txCharacteristic = service->createCharacteristic(
         Config::TX_CHAR_UUID,
         NIMBLE_PROPERTY::NOTIFY | NIMBLE_PROPERTY::READ
     );
-
     service->start();
     NimBLEAdvertising* advertising = NimBLEDevice::getAdvertising();
     advertising->addServiceUUID(Config::SERVICE_UUID);
@@ -682,9 +683,6 @@ void initializeBLE() {
     Serial.printf("[BLE] Advertising as %s\n", Config::DEVICE_NAME);
 }
 
-// ============================================================
-// Setup & Loop
-// ============================================================
 unsigned long lastBlink     = 0;
 bool          ledState      = false;
 uint32_t      lastTelemetry = 0;
@@ -710,7 +708,7 @@ void setup() {
 
     rail.last_ms = millis();
     initializeBLE();
-    Serial.println("WILLY WONKA ESP32 READY");
+    Serial.println("WILLY WONKA ESP32 READY (DIRECT STREAMING MODE)");
 }
 
 void loop() {
@@ -723,7 +721,7 @@ void loop() {
     }
 
     pollUSBSerial();
-    servosUpdate();
+    gripperUpdate();
     railUpdate();
 
     if (bleConnected && millis() - lastTelemetry >= 200) {
