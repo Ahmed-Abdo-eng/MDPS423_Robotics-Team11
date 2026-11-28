@@ -80,6 +80,15 @@
       <button id="btnRailCounts" type="button" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-semibold text-[11px] border border-slate-700 transition" title="Log raw encoder counts (RAIL_COUNTS)">Counts</button>
     </div>
 
+    <div class="card-panel px-3 py-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+      <b class="text-slate-300" title="kinematic angle = m &times; servo angle + b (saved in this browser)">Calibration</b>
+      <span class="text-slate-300 font-semibold">Base</span><label class="flex items-center gap-1" title="kinematic = m &times; servo + b">m <input id="cal-BASE-m" type="number" step="any" class="w-16 px-1 py-0.5 rounded bg-slate-900 border border-slate-700 mono text-xs text-emerald-400 text-center"></label><label class="flex items-center gap-1" title="kinematic = m &times; servo + b">b <input id="cal-BASE-b" type="number" step="any" class="w-16 px-1 py-0.5 rounded bg-slate-900 border border-slate-700 mono text-xs text-emerald-400 text-center"></label>
+      <span class="text-slate-300 font-semibold">Shoulder</span><label class="flex items-center gap-1" title="kinematic = m &times; servo + b">m <input id="cal-ARM1-m" type="number" step="any" class="w-16 px-1 py-0.5 rounded bg-slate-900 border border-slate-700 mono text-xs text-emerald-400 text-center"></label><label class="flex items-center gap-1" title="kinematic = m &times; servo + b">b <input id="cal-ARM1-b" type="number" step="any" class="w-16 px-1 py-0.5 rounded bg-slate-900 border border-slate-700 mono text-xs text-emerald-400 text-center"></label>
+      <span class="text-slate-300 font-semibold">Elbow</span><label class="flex items-center gap-1" title="kinematic = m &times; servo + b">m <input id="cal-ARM2-m" type="number" step="any" class="w-16 px-1 py-0.5 rounded bg-slate-900 border border-slate-700 mono text-xs text-emerald-400 text-center"></label><label class="flex items-center gap-1" title="kinematic = m &times; servo + b">b <input id="cal-ARM2-b" type="number" step="any" class="w-16 px-1 py-0.5 rounded bg-slate-900 border border-slate-700 mono text-xs text-emerald-400 text-center"></label>
+      <button id="btnCalReset" type="button" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-semibold text-[11px] border border-slate-700 transition" title="Back to the default calibration">Reset</button>
+      <span class="mono text-[10px] text-slate-500">kinematic = m &middot; servo + b</span>
+    </div>
+
     <div class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-2">
 
       <div class="lg:col-span-4 flex flex-col gap-2 min-h-0">
@@ -571,7 +580,7 @@
     const STREAM_MIN_MS = 50;                          // per joint: at most ~20 commands/s to the ESP32
     // Per-joint limits, in the units sent to the ESP32 (RAIL cm, servos in degrees): [min, max].
     // Anything outside is clamped before sending. Edit these to your real limits.
-    const JOINT_LIMITS = { RAIL: [0, 83.5], BASE: [0, 180], ARM1: [15, 135], ARM2: [45, 155], G_ROT: [0, 180], G_JAW: [0, 180] };
+    const JOINT_LIMITS = { RAIL: [0, 83.5], BASE: [0, 180], ARM1: [15, 150], ARM2: [25, 155], G_ROT: [0, 180], G_JAW: [0, 180] };
     const clampJoint = (k, v) => Math.min(JOINT_LIMITS[k][1], Math.max(JOINT_LIMITS[k][0], v));
     for (const k in JOINT_LIMITS) byId('lim-' + k).textContent = `${JOINT_LIMITS[k][0]}\u2013${JOINT_LIMITS[k][1]}`;   // shown next to each joint
     const MOVE_DEADBAND = { RAIL: 0.05, def: 0.2 };    // while moving, skip changes smaller than this
@@ -679,6 +688,37 @@
     }
     connectNode();
     setInterval(() => { if (nodeUp) setNode(performance.now() - lastMsg > 1000 ? 'stale' : 'on', performance.now() - lastMsg > 1000 ? 'no data' : 'connected'); }, 250);
+
+    // ---- Calibration panel: kinematic = m * servo + b (saved in this browser) ----
+    (function calibrationUI() {
+      const fmt = k => `${k}: kinematic = ${CAL[k].m} * servo + ${CAL[k].b}`;
+      const fill = () => { for (const k of CAL_KEYS) for (const p of ['m', 'b']) byId(`cal-${k}-${p}`).value = CAL[k][p]; };
+      function changed(msg) {
+        saveCal();
+        if (streamOn) { setStream(false, true); logToTerminal('[CAL] Stream turned off: switch it on again to move the arm with the new calibration.', 'text-amber-300'); }
+        refreshView();
+        logToTerminal(msg, 'text-amber-300');
+      }
+      for (const k of CAL_KEYS) for (const p of ['m', 'b']) {
+        const el = byId(`cal-${k}-${p}`);
+        el.addEventListener('change', () => {
+          const v = parseFloat(el.value);
+          if (!isFinite(v) || (p === 'm' && v === 0)) {
+            el.value = CAL[k][p];
+            logToTerminal(`[CAL] ${k} ${p}: enter a number${p === 'm' ? ' other than 0' : ''}.`, 'text-rose-400');
+            return;
+          }
+          CAL[k][p] = v;
+          changed('[CAL] ' + fmt(k));
+        });
+      }
+      byId('btnCalReset').addEventListener('click', () => {
+        for (const k of CAL_KEYS) CAL[k] = { ...CAL_DEFAULTS[k] };
+        fill();
+        changed('[CAL] Reset to defaults.');
+      });
+      fill();
+    })();
 
     async function emergencyStop() {
       setStream(false, true);

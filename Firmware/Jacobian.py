@@ -2,7 +2,7 @@ import sys
 import numpy as np
 
 from fwd import fk, pose, dh, L2, L3, L4, L5, L6
-from ik import LIM_TH2, LIM_TH3, LIM_TH4, RAIL_D, arm_intrudes
+from ik import LIM_TH2, LIM_TH3, LIM_TH4, SUM_LIM, RAIL_D, arm_intrudes
 
 # Servo variables, in this order: q = [d1, th2, th3, th4]   (d1 in your length unit, th* in DEGREES)
 # The wrist (th6) is NOT part of the arm Jacobian: it only sets the tool yaw, psi = -(th2 + th6).
@@ -180,9 +180,10 @@ def check():
     print("analysis:", {k: round(float(v), 3) for k, v in analyze(q).items()})
 
     g3, g4 = np.meshgrid(np.linspace(*LIM_TH3, 91), np.linspace(*LIM_TH4, 91))
-    det = L3 * L4 * np.sin(np.radians(g3 + g4))
+    ok = (g3 + g4 >= SUM_LIM[0]) & (g3 + g4 <= SUM_LIM[1])      # elbow-angle window from ik.py
+    det = (L3 * L4 * np.sin(np.radians(g3 + g4)))[ok]
     print(f"\nplanar (th3, th4) block: det = L3*L4*sin(th3+th4) in [{det.min():.1f}, {det.max():.1f}]"
-          " -> never zero inside your limits")
+          " inside the limits and the th3+th4 window -> never zero")
 
 
 def demo():

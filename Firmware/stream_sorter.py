@@ -1,6 +1,17 @@
 import time
 from Path_plan import plan_pick_place
 
+# The ESP32 takes SERVO degrees. These must match CAL_DEFAULTS / JOINT_LIMITS in Arm_Dashboard.html:
+#   servo = (kinematic - b) / m
+CAL = {"ARM1": (-1.0, 180.0), "ARM2": (-1.0, 90.0)}
+LIMITS = {"ARM1": (15.0, 150.0), "ARM2": (25.0, 155.0)}
+
+
+def servo_deg(key: str, kin_deg: float) -> float:
+    m, b = CAL[key]
+    lo, hi = LIMITS[key]
+    return min(hi, max(lo, (kin_deg - b) / m))
+
 
 def gripper_sweep_seconds(speed: int = 5, tick_ms: int = 20, step_scale: float = 0.4) -> float:
     deg_per_tick = max(0.05, speed * step_scale)
@@ -26,12 +37,16 @@ def stream_plan(
         st, _ = plan.at(t_eval)
 
         jaw_val = st["jaw"]
-        if jaw_val is not None and jaw_val != last_jaw:
+        # Only act on the logical state (open / closed), not on every value of the jaw ramp.
+        want = None
+        if jaw_val is not None:
             if jaw_val <= 1.0:
-                send_line("GRIPPER:OPEN\n")
+                want = "OPEN"
             elif jaw_val >= 100.0:
-                send_line("GRIPPER:CLOSE\n")
-            last_jaw = jaw_val
+                want = "CLOSE"
+        if want is not None and want != last_jaw:
+            send_line(f"GRIPPER:{want}\n")
+            last_jaw = want
             if settle_s > 0:
                 time.sleep(settle_s)
                 t0 += settle_s
@@ -43,8 +58,8 @@ def stream_plan(
         send_line(
             f"RAIL:{rail_cm:.2f},"
             f"BASE:{st['th2']:.1f},"
-            f"ARM1:{st['th3']:.1f},"
-            f"ARM2:{st['th4']:.1f}\n"
+            f"ARM1:{servo_deg('ARM1', st['th3']):.1f},"
+            f"ARM2:{servo_deg('ARM2', st['th4']):.1f}\n"
         )
 
         if elapsed >= plan.T:
@@ -58,7 +73,7 @@ def stream_plan(
     final_st, _ = plan.at(plan.T)
     out = dict(final_st)
     if last_jaw is not None:
-        out["jaw"] = last_jaw
+        out["jaw"] = 0.0 if last_jaw == "OPEN" else 140.0
     return out
 
 

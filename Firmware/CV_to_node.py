@@ -16,12 +16,14 @@ BOX_Y_CENTER = -(RAIL_GAP_MM + BOX_SIZE_MM / 2.0)
 DROP_Z_BOX = 90.0          # safe drop height above the -Y boxes (mm)
 DROP_Z_OTHER = 90.0        # safe drop height above the others box (mm)
 
-# 2x2 sub-box offsets (in mm) relative to each 200x200 mm box center
+# 2x2 sub-box offsets (in mm) relative to each 200x200 mm box center (box y-center = -120).
+# The arm cannot reach closer than R_MIN = 87.6 mm to its yaw axis, and on the -Y side radius = |y|,
+# so no drop point may have |y| < 87.6. The inner row sits at y = -90, the outer row at y = -170.
 SUBCELL_OFFSETS = [
     (-50.0, -50.0),
     (+50.0, -50.0),
-    (-50.0, +50.0),
-    (+50.0, +50.0),
+    (-50.0, +30.0),
+    (+50.0, +30.0),
 ]
 
 # Order from far end (near RAIL_LEN_MM) to beginning of rail (near 0):
@@ -76,7 +78,7 @@ class SortingNodeClient:
                 "z": DROP_Z_BOX,
             }
 
-        # Fallback: "others" box at rail end + 10 cm, aligned with X axis (y = 0)
+        # Fallback: "others" box at rail end + OTHER_OFFSET_MM, aligned with X axis (y = 0)
         self.slot_counts["other"] += 1
         return {
             "x": round(RAIL_LEN_MM + OTHER_OFFSET_MM, 1),
