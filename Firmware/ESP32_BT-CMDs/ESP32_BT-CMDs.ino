@@ -17,7 +17,7 @@
 
 namespace Config {
 
-constexpr int LED_PIN = 2;
+constexpr int LED_PIN = 4;
 
 constexpr char DEVICE_NAME[]  = "WILLY_WONKA";
 constexpr char SERVICE_UUID[] = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
