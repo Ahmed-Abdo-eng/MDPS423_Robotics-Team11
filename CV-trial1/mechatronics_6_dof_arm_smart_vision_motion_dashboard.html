@@ -94,12 +94,12 @@
       </div>
 
       <div class="lg:col-span-8 flex flex-col gap-2 min-h-[560px] lg:min-h-0">
-        <div class="flex-[5] min-h-0 grid grid-cols-1 md:grid-cols-12 gap-2">
-          <div class="md:col-span-7 card-panel relative overflow-hidden bg-slate-950 min-h-[200px]">
+        <div class="flex-[6] min-h-0 grid grid-cols-1 md:grid-cols-12 gap-2">
+          <div class="md:col-span-6 card-panel relative overflow-hidden bg-slate-950 min-h-[220px]">
             <canvas id="armCanvas" class="absolute inset-0 w-full h-full block"></canvas>
             <div class="absolute bottom-1 left-2 flex items-center gap-2 pointer-events-none"><span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Side view &middot; R&ndash;Z &middot; <span class="text-sky-300">shaded = tip workspace</span></span><span id="txPreview" class="mono text-[10px] text-emerald-400">Ready</span></div>
           </div>
-          <div class="md:col-span-5 card-panel relative overflow-hidden bg-slate-950 min-h-[200px] flex items-center justify-center">
+          <div class="md:col-span-6 card-panel relative overflow-hidden bg-slate-950 min-h-[220px] flex items-center justify-center">
             <img id="camFeed" alt="Live Vision Feed" class="w-full h-full object-contain hidden">
             <span id="camPlaceholder" class="mono text-xs text-slate-500 text-center px-4">Waiting for vision_master.py camera stream...</span>
             <span class="absolute top-1.5 left-2.5 text-[10px] font-bold uppercase tracking-wider text-emerald-400 bg-slate-900/80 px-2 py-0.5 rounded border border-slate-800 pointer-events-none">Live OpenCV Vision</span>
