@@ -1,462 +1,736 @@
 /*
- * Project : Willy Wonka
- * Module  : ESP32 BLE-to-UART Bridge with UART Debugging
+ * WILLY WONKA - ESP32 Automated Dashboard Controller (No Manual Control)
  *
- * Architecture:
- *   Web Control Hub <-> BLE <-> ESP32 <-> UART2 <-> STM32
- *        USB Serial <-> ESP32 <-> UART2 <-> STM32 (Added)
- *
- * Target:
- *   ESP32 Arduino Core 3.x
- *
- * Library:
- *   NimBLE-Arduino
+ *   Servos : 5 hobby servos on distinct GPIOs via LEDC PWM (50 Hz)
+ *            G_ROT: 0 deg = OPEN, 180 deg = CLOSE
+ *            G_JAW: 180 deg = OPEN, 0 deg = CLOSE
+ *   Rail   : L298N + DC motor + quadrature encoder, closed-loop PID
+ *   Link   : BLE UART (WILLY_WONKA) + USB Serial (115200 baud)
  */
 
 #include <Arduino.h>
 #include <NimBLEDevice.h>
-
-// ============================================================
-// Configuration
-// ============================================================
+#include "driver/gpio.h"
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
 
 namespace Config {
 
 constexpr int LED_PIN = 4;
 
-constexpr char DEVICE_NAME[] = "WILLY_WONKA";
+constexpr char DEVICE_NAME[]  = "WILLY_WONKA";
+constexpr char SERVICE_UUID[] = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+constexpr char RX_CHAR_UUID[] = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
+constexpr char TX_CHAR_UUID[] = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
+constexpr size_t MAX_COMMAND_LENGTH = 160;
 
-// UART connection to STM32
-constexpr uint32_t UART_BAUD = 115200;
-constexpr int UART_TX_PIN = 17;
-constexpr int UART_RX_PIN = 16;
+// Servos (output-capable GPIOs, no collisions with motor or encoder)
+constexpr int SERVO_PIN_BASE  = 33;
+constexpr int SERVO_PIN_ARM1  = 22;
+constexpr int SERVO_PIN_ARM2  = 23;
+constexpr int SERVO_PIN_G_ROT = 14;
+constexpr int SERVO_PIN_G_JAW = 13;
 
-// BLE UART service and characteristics
-constexpr char SERVICE_UUID[] =
-    "6E400001-B5A3-F393-E0A9-E50E24DCCA9E";
+constexpr uint32_t SERVO_PWM_HZ    = 50;
+constexpr uint8_t  SERVO_PWM_BITS  = 14;
+constexpr uint16_t SERVO_MIN_US    = 500;
+constexpr uint16_t SERVO_MAX_US    = 2500;
+constexpr float    SERVO_RANGE_DEG = 180.0f;
 
-constexpr char RX_CHAR_UUID[] =
-    "6E400002-B5A3-F393-E0A9-E50E24DCCA9E";
+// Separate LEDC timers: motor (10 kHz) on ch 0, servos (50 Hz) on ch 2..6
+constexpr int MOTOR_LEDC_CH  = 0;
+constexpr int SERVO_LEDC_CH0 = 2;
 
-constexpr char TX_CHAR_UUID[] =
-    "6E400003-B5A3-F393-E0A9-E50E24DCCA9E";
+// L298N motor driver
+constexpr int MOTOR_ENA = 25;
+constexpr int MOTOR_IN1 = 26;
+constexpr int MOTOR_IN2 = 27;
+constexpr uint32_t MOTOR_PWM_HZ = 10000;
+constexpr uint8_t  MOTOR_PWM_BITS = 10;
+constexpr bool MOTOR_INVERT = false;
 
-// Maximum command and response lengths
-constexpr size_t MAX_COMMAND_LENGTH = 80;
-constexpr size_t MAX_RESPONSE_LENGTH = 160;
+// Quadrature encoder (x4 ISR)
+constexpr int ENC_A = 32;
+constexpr int ENC_B = 35;
+constexpr bool ENC_INVERT = true;
+
+// Rail geometry & PID
+constexpr float COUNTS_PER_MM  = 18.75f;
+constexpr float RAIL_LENGTH_MM = 835.0f;   // matches ik.py RAIL_D (83.5 cm)
+constexpr uint32_t RAIL_PERIOD_MS = 10;    // 100 Hz control loop
+
+constexpr int      HOME_DUTY         = 1000;
+constexpr int32_t  HOME_STALL_COUNTS = 5;
+constexpr uint32_t HOME_STALL_MS     = 400;
+constexpr uint32_t HOME_TIMEOUT_MS   = 20000;
+
+constexpr float    MAX_FOLLOW_ERR_MM = 40.0f;
+constexpr float    LIMIT_MARGIN_MM   = 30.0f;
+constexpr int      TEST_DUTY         = 1000;
+constexpr uint32_t TEST_MS           = 250;
+constexpr int32_t  TEST_MIN_COUNTS   = 10;
+constexpr int      DIR_CHECK_DUTY    = 250;
+constexpr float    DIR_WRONG_MM      = 8.0f;
+constexpr bool     DEBUG_RAIL        = true;
+
+// Coupled gripper sweep (G_ROT & G_JAW across 0..180 deg at a fixed speed)
+constexpr uint32_t GRIPPER_TICK_MS    = 20;
+constexpr float    GRIPPER_STEP_SCALE = 0.4f;
+constexpr float    GRIPPER_ROT_OPEN   = 0.0f;
+constexpr float    GRIPPER_ROT_CLOSE  = 180.0f;
+constexpr float    GRIPPER_JAW_OPEN   = 180.0f;
+constexpr float    GRIPPER_JAW_CLOSE  = 0.0f;
 
 } // namespace Config
 
-// ============================================================
-// UART
-// ============================================================
-
-HardwareSerial STM32(2);
-
-// ============================================================
-// BLE
-// ============================================================
-
-NimBLECharacteristic* txCharacteristic = nullptr;
-
-volatile bool bleConnected = false;
-
-unsigned long lastBlink = 0;
-bool ledState = false;
-
-// ============================================================
-// Command buffers
-// ============================================================
-
-char commandBuffer[Config::MAX_COMMAND_LENGTH];
-size_t commandLength = 0;
-
-// ============================================================
-// Debug helpers
-// ============================================================
-
-void printHex(const uint8_t* data, size_t length)
-{
-    for (size_t i = 0; i < length; i++) {
-        Serial.printf("%02X ", data[i]);
-    }
-    Serial.println();
+static float clampf(float v, float lo, float hi) {
+    return (v < lo) ? lo : (v > hi) ? hi : v;
 }
 
-void sendBLEMessage(const String& message)
-{
-    if (!bleConnected || txCharacteristic == nullptr) {
+void sendBLEMessage(const String& message);
+
+// ============================================================
+// Servos & Coupled Gripper
+// ============================================================
+struct ServoDef {
+    const char* name;
+    int         pin;
+};
+
+const ServoDef SERVOS[] = {
+    { "BASE",  Config::SERVO_PIN_BASE  },
+    { "ARM1",  Config::SERVO_PIN_ARM1  },
+    { "ARM2",  Config::SERVO_PIN_ARM2  },
+    { "G_ROT", Config::SERVO_PIN_G_ROT },
+    { "G_JAW", Config::SERVO_PIN_G_JAW },
+};
+constexpr size_t NUM_SERVOS = sizeof(SERVOS) / sizeof(SERVOS[0]);
+constexpr size_t IDX_GROT = 3;
+constexpr size_t IDX_GJAW = 4;
+
+float servoCur[NUM_SERVOS];
+float servoTgt[NUM_SERVOS];
+bool  servoKnown[NUM_SERVOS];
+bool  directStreamMode = true;   // always immediate for dashboard trajectory streaming
+
+struct GripperCtl {
+    bool     active    = false;
+    bool     opening   = true;
+    float    rot_deg   = Config::GRIPPER_ROT_OPEN;
+    float    jaw_deg   = Config::GRIPPER_JAW_OPEN;
+    float    rot_tgt   = Config::GRIPPER_ROT_OPEN;
+    float    jaw_tgt   = Config::GRIPPER_JAW_OPEN;
+    uint8_t  speed     = 5;       // 1..10 fixed sweep speed
+    uint32_t last_tick = 0;
+} gripper;
+
+uint32_t servoUsToDuty(float us) {
+    const float periodUs = 1000000.0f / (float)Config::SERVO_PWM_HZ;
+    const float maxDuty  = (float)((1u << Config::SERVO_PWM_BITS) - 1);
+    return (uint32_t)(us / periodUs * (maxDuty + 1.0f) + 0.5f);
+}
+
+void servoWriteAngle(size_t i, float angle) {
+    angle = clampf(angle, 0.0f, Config::SERVO_RANGE_DEG);
+    float span = (float)(Config::SERVO_MAX_US - Config::SERVO_MIN_US);
+    float us   = (float)Config::SERVO_MIN_US + span * angle / Config::SERVO_RANGE_DEG;
+    ledcWrite(SERVOS[i].pin, servoUsToDuty(us));
+}
+
+void syncGripperServoState() {
+    servoTgt[IDX_GROT]   = gripper.rot_tgt;
+    servoTgt[IDX_GJAW]   = gripper.jaw_tgt;
+    servoCur[IDX_GROT]   = gripper.rot_deg;
+    servoCur[IDX_GJAW]   = gripper.jaw_deg;
+    servoKnown[IDX_GROT] = true;
+    servoKnown[IDX_GJAW] = true;
+    servoWriteAngle(IDX_GROT, gripper.rot_deg);
+    servoWriteAngle(IDX_GJAW, gripper.jaw_deg);
+}
+
+void gripperOpen() {
+    if (!servoKnown[IDX_GROT]) gripper.rot_deg = Config::GRIPPER_ROT_CLOSE;
+    if (!servoKnown[IDX_GJAW]) gripper.jaw_deg = Config::GRIPPER_JAW_CLOSE;
+    gripper.opening   = true;
+    gripper.rot_tgt   = Config::GRIPPER_ROT_OPEN;
+    gripper.jaw_tgt   = Config::GRIPPER_JAW_OPEN;
+    gripper.active    = true;
+    gripper.last_tick = millis();
+    syncGripperServoState();
+}
+
+void gripperClose() {
+    if (!servoKnown[IDX_GROT]) gripper.rot_deg = Config::GRIPPER_ROT_OPEN;
+    if (!servoKnown[IDX_GJAW]) gripper.jaw_deg = Config::GRIPPER_JAW_OPEN;
+    gripper.opening   = false;
+    gripper.rot_tgt   = Config::GRIPPER_ROT_CLOSE;
+    gripper.jaw_tgt   = Config::GRIPPER_JAW_CLOSE;
+    gripper.active    = true;
+    gripper.last_tick = millis();
+    syncGripperServoState();
+}
+
+void gripperUpdate() {
+    if (!gripper.active) return;
+    uint32_t now = millis();
+    if (now - gripper.last_tick < Config::GRIPPER_TICK_MS) return;
+    gripper.last_tick = now;
+
+    float step = (float)gripper.speed * Config::GRIPPER_STEP_SCALE;
+
+    float rotDiff = gripper.rot_tgt - gripper.rot_deg;
+    if (fabsf(rotDiff) <= step) gripper.rot_deg = gripper.rot_tgt;
+    else gripper.rot_deg += (rotDiff > 0.0f ? step : -step);
+
+    float jawDiff = gripper.jaw_tgt - gripper.jaw_deg;
+    if (fabsf(jawDiff) <= step) gripper.jaw_deg = gripper.jaw_tgt;
+    else gripper.jaw_deg += (jawDiff > 0.0f ? step : -step);
+
+    syncGripperServoState();
+
+    if (gripper.rot_deg == gripper.rot_tgt && gripper.jaw_deg == gripper.jaw_tgt) {
+        gripper.active = false;
+        sendBLEMessage(gripper.opening ? "OK GRIPPER_OPEN\n" : "OK GRIPPER_CLOSE\n");
+    }
+}
+
+void servosInit() {
+    for (size_t i = 0; i < NUM_SERVOS; i++) {
+        servoCur[i]   = 90.0f;
+        servoTgt[i]   = 90.0f;
+        servoKnown[i] = false;
+        ledcAttachChannel(SERVOS[i].pin, Config::SERVO_PWM_HZ, Config::SERVO_PWM_BITS,
+                          Config::SERVO_LEDC_CH0 + (int)i);
+        ledcWrite(SERVOS[i].pin, 0);
+    }
+}
+
+void servoSetTarget(size_t i, float angle) {
+    if ((i == IDX_GROT || i == IDX_GJAW) && gripper.active) return;
+    angle = clampf(angle, 0.0f, Config::SERVO_RANGE_DEG);
+    servoTgt[i]   = angle;
+    servoCur[i]   = angle;
+    servoKnown[i] = true;
+    if (i == IDX_GROT) { gripper.rot_tgt = angle; gripper.rot_deg = angle; }
+    if (i == IDX_GJAW) { gripper.jaw_tgt = angle; gripper.jaw_deg = angle; }
+    servoWriteAngle(i, angle);
+}
+
+void servosFreeze() {
+    gripper.active  = false;
+    gripper.rot_tgt = gripper.rot_deg;
+    gripper.jaw_tgt = gripper.jaw_deg;
+    for (size_t i = 0; i < NUM_SERVOS; i++) {
+        servoTgt[i] = servoCur[i];
+    }
+}
+
+// ============================================================
+// Quadrature Encoder & L298N Rail PID
+// ============================================================
+portMUX_TYPE encMux = portMUX_INITIALIZER_UNLOCKED;
+volatile int32_t encCount  = 0;
+volatile uint8_t encPrev   = 0;
+volatile bool    encInvert = Config::ENC_INVERT;
+
+const int8_t QUAD_TABLE[16] = {
+     0,  1, -1,  0,
+    -1,  0,  0,  1,
+     1,  0,  0, -1,
+     0, -1,  1,  0
+};
+
+void IRAM_ATTR encISR() {
+    portENTER_CRITICAL_ISR(&encMux);
+    uint8_t state = (uint8_t)((gpio_get_level((gpio_num_t)Config::ENC_A) << 1) |
+                              gpio_get_level((gpio_num_t)Config::ENC_B));
+    int8_t step = QUAD_TABLE[(encPrev << 2) | state];
+    encPrev = state;
+    encCount += encInvert ? -step : step;
+    portEXIT_CRITICAL_ISR(&encMux);
+}
+
+int32_t railCounts() {
+    portENTER_CRITICAL(&encMux);
+    int32_t c = encCount;
+    portEXIT_CRITICAL(&encMux);
+    return c;
+}
+
+float railPosMm() {
+    return (float)railCounts() / Config::COUNTS_PER_MM;
+}
+
+void railZeroEncoder() {
+    portENTER_CRITICAL(&encMux);
+    encCount = 0;
+    portEXIT_CRITICAL(&encMux);
+}
+
+constexpr int DUTY_MAX = 1000;
+
+void motorSetPwm(uint32_t duty_abs) {
+    if (duty_abs > (uint32_t)DUTY_MAX) duty_abs = DUTY_MAX;
+    uint32_t raw = duty_abs * ((1u << Config::MOTOR_PWM_BITS) - 1) / DUTY_MAX;
+    ledcWrite(Config::MOTOR_ENA, raw);
+}
+
+void motorDrive(int duty) {
+    duty = (int)clampf((float)duty, -DUTY_MAX, DUTY_MAX);
+    int dir = (duty > 0) ? 1 : (duty < 0 ? -1 : 0);
+    if (Config::MOTOR_INVERT) dir = -dir;
+    digitalWrite(Config::MOTOR_IN1, dir > 0);
+    digitalWrite(Config::MOTOR_IN2, dir < 0);
+    motorSetPwm((uint32_t)abs(duty));
+}
+
+void motorCoast() {
+    digitalWrite(Config::MOTOR_IN1, LOW);
+    digitalWrite(Config::MOTOR_IN2, LOW);
+    motorSetPwm(0);
+}
+
+void motorBrake() {
+    digitalWrite(Config::MOTOR_IN1, HIGH);
+    digitalWrite(Config::MOTOR_IN2, HIGH);
+    motorSetPwm(DUTY_MAX);
+}
+
+struct RailCtl {
+    float kp = 20.0f, ki = 5.0f, kd = 0.5f;
+    float tolerance_mm   = 0.5f;
+    int   max_duty       = 800;
+    int   stall_duty     = 400;
+    uint32_t stall_timeout_ms = 700;
+
+    float target_mm   = 0.0f;
+    float setpoint_mm = 0.0f;
+    float integral    = 0.0f;
+    float prev_err    = 0.0f;
+
+    bool     enabled = false;
+    bool     fault   = false;
+    uint32_t last_ms = 0;
+    uint32_t stall_start_ms = 0;
+    float    stall_pos = 0.0f;
+
+    bool     homing = false;
+    uint32_t home_start_ms = 0;
+    uint32_t home_move_ms  = 0;
+    int32_t  home_ref_counts = 0;
+
+    bool     testing = false;
+    uint32_t test_start_ms = 0;
+    int32_t  test_ref_counts = 0;
+
+    int      dir_sign = 0;
+    float    dir_ref_pos = 0.0f;
+    uint32_t dbg_ms = 0;
+} rail;
+
+void railStop() {
+    rail.testing  = false;
+    rail.homing   = false;
+    rail.enabled  = false;
+    rail.integral = 0.0f;
+    motorCoast();
+    float p = railPosMm();
+    rail.target_mm = rail.setpoint_mm = p;
+}
+
+void railSetTarget(float mm) {
+    if (rail.testing || rail.homing) motorCoast();
+    rail.dir_sign    = 0;
+    rail.testing     = false;
+    rail.homing      = false;
+    rail.target_mm   = clampf(mm, 0.0f, Config::RAIL_LENGTH_MM);
+    rail.setpoint_mm = rail.target_mm;
+    rail.enabled     = true;
+    rail.fault       = false;
+    rail.stall_start_ms = 0;
+}
+
+void railZero() {
+    railZeroEncoder();
+    rail.target_mm   = 0.0f;
+    rail.setpoint_mm = 0.0f;
+    rail.integral    = 0.0f;
+    rail.prev_err    = 0.0f;
+    rail.fault       = false;
+}
+
+void railHome() {
+    rail.enabled  = false;
+    rail.testing  = false;
+    rail.fault    = false;
+    rail.integral = 0.0f;
+    rail.homing   = true;
+    rail.home_start_ms = rail.home_move_ms = millis();
+    rail.home_ref_counts = railCounts();
+    motorDrive(-Config::HOME_DUTY);
+}
+
+void railHomeUpdate(uint32_t now) {
+    int32_t c = railCounts();
+    if (abs(c - rail.home_ref_counts) > Config::HOME_STALL_COUNTS) {
+        rail.home_ref_counts = c;
+        rail.home_move_ms = now;
+    } else if (now - rail.home_move_ms > Config::HOME_STALL_MS) {
+        rail.homing = false;
+        motorCoast();
+        railZero();
+        sendBLEMessage("OK RAIL_HOME\n");
+        return;
+    }
+    if (now - rail.home_start_ms > Config::HOME_TIMEOUT_MS) {
+        rail.homing = false;
+        motorCoast();
+        rail.fault = true;
+        sendBLEMessage("ERR HOME_TIMEOUT\n");
+    }
+}
+
+void railTestStart() {
+    rail.enabled  = false;
+    rail.homing   = false;
+    rail.fault    = false;
+    rail.integral = 0.0f;
+    rail.testing  = true;
+    rail.test_start_ms   = millis();
+    rail.test_ref_counts = railCounts();
+    motorDrive(Config::TEST_DUTY);
+}
+
+void railTestUpdate(uint32_t now) {
+    if (now - rail.test_start_ms < Config::TEST_MS) return;
+    rail.testing = false;
+    motorCoast();
+    int32_t delta = railCounts() - rail.test_ref_counts;
+    char msg[48];
+    if (abs(delta) < Config::TEST_MIN_COUNTS) {
+        snprintf(msg, sizeof msg, "ERR TEST_NO_MOVE counts=%ld\n", (long)delta);
+    } else if (delta > 0) {
+        snprintf(msg, sizeof msg, "OK TEST_DIR_OK counts=%ld\n", (long)delta);
+    } else {
+        encInvert = !encInvert;
+        railZero();
+        snprintf(msg, sizeof msg, "OK TEST_FLIPPED ENC_INVERT=%s\n", encInvert ? "true" : "false");
+    }
+    sendBLEMessage(String(msg));
+}
+
+void railUpdate() {
+    uint32_t now = millis();
+    if (now - rail.last_ms < Config::RAIL_PERIOD_MS) return;
+    float dt = (float)(now - rail.last_ms) / 1000.0f;
+    rail.last_ms = now;
+
+    if (rail.homing) { railHomeUpdate(now); return; }
+    if (rail.testing) { railTestUpdate(now); return; }
+    if (!rail.enabled || rail.fault) return;
+
+    float pos = railPosMm();
+    rail.setpoint_mm = rail.target_mm;
+
+    if (fabsf(rail.setpoint_mm - pos) > Config::MAX_FOLLOW_ERR_MM ||
+        pos < -Config::LIMIT_MARGIN_MM ||
+        pos > Config::RAIL_LENGTH_MM + Config::LIMIT_MARGIN_MM) {
+        rail.fault = true;
+        motorCoast();
+        sendBLEMessage("ERR RAIL_RUNAWAY\n");
         return;
     }
 
+    if (fabsf(rail.target_mm - pos) <= rail.tolerance_mm) {
+        rail.integral = 0.0f;
+        rail.stall_start_ms = 0;
+        motorBrake();
+        return;
+    }
+
+    float err = rail.setpoint_mm - pos;
+    rail.integral += err * dt;
+    if (rail.ki > 0.0f) {
+        float lim = (float)rail.max_duty / rail.ki;
+        rail.integral = clampf(rail.integral, -lim, lim);
+    }
+
+    float deriv = (err - rail.prev_err) / dt;
+    rail.prev_err = err;
+
+    float out = rail.kp * err + rail.ki * rail.integral + rail.kd * deriv;
+    out = clampf(out, -(float)rail.max_duty, (float)rail.max_duty);
+
+    if (fabsf(out) >= (float)Config::DIR_CHECK_DUTY) {
+        int sgn = (out > 0.0f) ? 1 : -1;
+        if (rail.dir_sign != sgn) {
+            rail.dir_sign = sgn;
+            rail.dir_ref_pos = pos;
+        } else {
+            float moved = (pos - rail.dir_ref_pos) * (float)sgn;
+            if (moved > Config::DIR_WRONG_MM) {
+                rail.dir_ref_pos = pos;
+            } else if (moved < -Config::DIR_WRONG_MM) {
+                rail.fault = true;
+                motorCoast();
+                sendBLEMessage("ERR RAIL_WRONG_DIR\n");
+                return;
+            }
+        }
+    } else {
+        rail.dir_sign = 0;
+    }
+
+    if (Config::DEBUG_RAIL && now - rail.dbg_ms >= 200) {
+        rail.dbg_ms = now;
+        Serial.printf("[RAIL] pos=%.1f tgt=%.1f out=%d counts=%ld\n",
+                      pos, rail.target_mm, (int)out, (long)railCounts());
+    }
+
+    if (fabsf(out) >= (float)rail.stall_duty) {
+        if (rail.stall_start_ms == 0) {
+            rail.stall_start_ms = now;
+            rail.stall_pos = pos;
+        } else if (fabsf(pos - rail.stall_pos) > 0.5f) {
+            rail.stall_start_ms = now;
+            rail.stall_pos = pos;
+        } else if (now - rail.stall_start_ms > rail.stall_timeout_ms) {
+            rail.fault = true;
+            motorCoast();
+            sendBLEMessage("ERR RAIL_STALL\n");
+            return;
+        }
+    } else {
+        rail.stall_start_ms = 0;
+    }
+
+    motorDrive((int)out);
+}
+
+// ============================================================
+// BLE & Command Parser
+// ============================================================
+NimBLECharacteristic* txCharacteristic = nullptr;
+volatile bool bleConnected = false;
+
+void sendBLEMessage(const String& message) {
+    if (!bleConnected || txCharacteristic == nullptr) return;
     txCharacteristic->setValue(message.c_str());
     txCharacteristic->notify();
 }
 
-// ============================================================
-// Process command (shared between BLE and USB Serial) and transmit over UART2
-// ============================================================
+void handleToken(const String& rawTok) {
+    String tok = rawTok;
+    tok.trim();
+    if (tok.length() == 0) return;
 
-void processCommandSource(const char* sourceName, const char* data, size_t length)
-{
-    if (length == 0) {
+    int colon = tok.indexOf(':');
+    String name = (colon < 0) ? tok : tok.substring(0, colon);
+    name.trim();
+    String arg = (colon < 0) ? "" : tok.substring(colon + 1);
+    arg.trim();
+    float value = arg.toFloat();
+
+    if (name == "STOP" || name == "ESTOP") {
+        servosFreeze();
+        railStop();
+        sendBLEMessage("OK STOP\n");
+        return;
+    }
+    if (name == "DIRECT") {
+        directStreamMode = (arg == "1" || arg == "TRUE" || arg == "ON" || value > 0.5f);
+        sendBLEMessage(directStreamMode ? "OK DIRECT_ON\n" : "OK DIRECT_OFF\n");
+        return;
+    }
+    if (name == "GRIPPER" || name == "JAW") {
+        if (arg == "OPEN" || arg == "1") gripperOpen();
+        else if (arg == "CLOSE" || arg == "0") gripperClose();
+        else sendBLEMessage("ERR BAD_GRIPPER_ARG\n");
+        return;
+    }
+    if (name == "GRIPPER_SPD") {
+        gripper.speed = (uint8_t)clampf(value, 1.0f, 10.0f);
+        sendBLEMessage("OK GRIPPER_SPD\n");
+        return;
+    }
+    if (name == "RAIL") {
+        if (rail.testing) { sendBLEMessage("ERR BUSY_TEST\n"); return; }
+        railSetTarget(value * 10.0f);
+        return;
+    }
+    if (name == "RAIL_SPD") {
+        rail.max_duty = (int)clampf(value * DUTY_MAX / 255.0f, 1.0f, DUTY_MAX);
+        return;
+    }
+    if (name == "RAIL_ZERO") {
+        railZero();
+        sendBLEMessage("OK RAIL_ZERO\n");
+        return;
+    }
+    if (name == "RAIL_HOME") {
+        railHome();
+        sendBLEMessage("OK RAIL_HOME_START\n");
+        return;
+    }
+    if (name == "RAIL_TEST") {
+        railTestStart();
+        sendBLEMessage("OK TEST_START\n");
+        return;
+    }
+    if (name == "RAIL_COUNTS") {
+        char m[32];
+        snprintf(m, sizeof m, "COUNTS %ld\n", (long)railCounts());
+        sendBLEMessage(String(m));
         return;
     }
 
-    Serial.println();
-    Serial.print("========== ");
-    Serial.print(sourceName);
-    Serial.println(" COMMAND ==========");
-
-    Serial.print("ASCII: ");
-    Serial.write(data, length);
-    Serial.println();
-
-    Serial.print("Length: ");
-    Serial.println(length);
-
-    Serial.print("RX HEX: ");
-    printHex(reinterpret_cast<const uint8_t*>(data), length);
-
-    // Transmit the command followed by newline over UART2.
-    size_t bytesWritten = STM32.write(reinterpret_cast<const uint8_t*>(data), length);
-    size_t newlineWritten = STM32.write('\n');
-
-    // Wait until UART transmission completes.
-    STM32.flush();
-
-    Serial.print("UART bytes written: ");
-    Serial.print(bytesWritten);
-    Serial.print(" + newline: ");
-    Serial.println(newlineWritten);
-
-    if (bytesWritten != length || newlineWritten != 1) {
-        Serial.println("[UART TX] ERROR: Incomplete write!");
-    } else {
-        Serial.println("[UART TX] Write completed.");
+    for (size_t i = 0; i < NUM_SERVOS; i++) {
+        if (name == SERVOS[i].name) {
+            servoSetTarget(i, value);
+            return;
+        }
     }
 
-    Serial.println("=================================");
-    Serial.println();
+    sendBLEMessage("ERR UNKNOWN_CMD " + name + "\n");
 }
 
-// ============================================================
-// BLE connection callbacks
-// ============================================================
-
-class ServerCallbacks : public NimBLEServerCallbacks
-{
-    void onConnect(
-        NimBLEServer* server,
-        NimBLEConnInfo& connectionInfo
-    ) override
-    {
-        bleConnected = true;
-
-        Serial.println();
-        Serial.println("[BLE] Client connected");
-    }
-
-    void onDisconnect(
-        NimBLEServer* server,
-        NimBLEConnInfo& connectionInfo,
-        int reason
-    ) override
-    {
-        bleConnected = false;
-
-        // Discard any incomplete command.
-        commandLength = 0;
-
-        Serial.print("[BLE] Client disconnected. Reason: ");
-        Serial.println(reason);
-
-        NimBLEDevice::startAdvertising();
-
-        Serial.println("[BLE] Advertising restarted");
-    }
-};
-
-// ============================================================
-// BLE command receiver
-// ============================================================
-
-class CommandCallbacks : public NimBLECharacteristicCallbacks
-{
-    void onWrite(
-        NimBLECharacteristic* characteristic,
-        NimBLEConnInfo& connectionInfo
-    ) override
-    {
-        std::string value = characteristic->getValue();
-
-        Serial.print("[BLE RX] Received ");
-        Serial.print(value.size());
-        Serial.println(" bytes");
-
-        Serial.print("[BLE RX] Raw HEX: ");
-
-        if (!value.empty()) {
-            printHex(
-                reinterpret_cast<const uint8_t*>(value.data()),
-                value.size()
-            );
-        } else {
-            Serial.println("(empty)");
-        }
-
-        for (char c : value) {
-
-            if (c == '\n') {
-                commandBuffer[commandLength] = '\0';
-                processCommandSource("BLE", commandBuffer, commandLength);
-                commandLength = 0;
-            }
-            else if (c != '\r') {
-
-                if (commandLength <
-                    Config::MAX_COMMAND_LENGTH - 1) {
-
-                    commandBuffer[commandLength++] = c;
-                }
-                else {
-                    Serial.println(
-                        "[BLE] ERROR: Command too long; discarded"
-                    );
-
-                    commandLength = 0;
-
-                    sendBLEMessage(
-                        "ERR COMMAND_TOO_LONG\n"
-                    );
-                }
-            }
-        }
-    }
-};
-
-// ============================================================
-// USB Serial input reader
-// ============================================================
-
-void pollUSBSerial()
-{
-    static char usbBuffer[Config::MAX_COMMAND_LENGTH];
-    static size_t usbLength = 0;
-
-    while (Serial.available() > 0) {
-        char c = static_cast<char>(Serial.read());
-
-        if (c == '\n') {
-            usbBuffer[usbLength] = '\0';
-            processCommandSource("USB SERIAL", usbBuffer, usbLength);
-            usbLength = 0;
-        }
-        else if (c != '\r') {
-            if (usbLength < Config::MAX_COMMAND_LENGTH - 1) {
-                usbBuffer[usbLength++] = c;
-            } else {
-                Serial.println("[USB SERIAL] ERROR: Command too long; discarded");
-                usbLength = 0;
-            }
-        }
-    }
-}
-
-// ============================================================
-// BLE initialization
-// ============================================================
-
-void initializeBLE()
-{
-    NimBLEDevice::init(Config::DEVICE_NAME);
-
-    NimBLEServer* server = NimBLEDevice::createServer();
-
-    server->setCallbacks(new ServerCallbacks());
-
-    NimBLEService* service =
-        server->createService(Config::SERVICE_UUID);
-
-    // ESP32 receives commands through this characteristic.
-    NimBLECharacteristic* rxCharacteristic =
-        service->createCharacteristic(
-            Config::RX_CHAR_UUID,
-            NIMBLE_PROPERTY::WRITE |
-            NIMBLE_PROPERTY::WRITE_NR
-        );
-
-    rxCharacteristic->setCallbacks(new CommandCallbacks());
-
-    // ESP32 sends STM32 responses through this characteristic.
-    txCharacteristic =
-        service->createCharacteristic(
-            Config::TX_CHAR_UUID,
-            NIMBLE_PROPERTY::NOTIFY |
-            NIMBLE_PROPERTY::READ
-        );
-
-    service->start();
-
-    NimBLEAdvertising* advertising =
-        NimBLEDevice::getAdvertising();
-
-    advertising->addServiceUUID(Config::SERVICE_UUID);
-    advertising->start();
-
-    Serial.println("[BLE] Advertising started");
-
-    Serial.print("[BLE] Device name: ");
-    Serial.println(Config::DEVICE_NAME);
-
-    Serial.print("[BLE] Service UUID: ");
-    Serial.println(Config::SERVICE_UUID);
-
-    Serial.print("[BLE] RX UUID: ");
-    Serial.println(Config::RX_CHAR_UUID);
-
-    Serial.print("[BLE] TX UUID: ");
-    Serial.println(Config::TX_CHAR_UUID);
-}
-
-// ============================================================
-// STM32 UART receive debugging
-// ============================================================
-
-void pollSTM32UART()
-{
-    static String responseBuffer;
-
-    while (STM32.available() > 0) {
-
-        int incoming = STM32.read();
-
-        if (incoming < 0) {
+void handleLine(const String& line) {
+    int start = 0;
+    while (start < (int)line.length()) {
+        int comma = line.indexOf(',', start);
+        if (comma < 0) {
+            handleToken(line.substring(start));
             break;
         }
+        handleToken(line.substring(start, comma));
+        start = comma + 1;
+    }
+}
 
-        uint8_t receivedByte = static_cast<uint8_t>(incoming);
-        char c = static_cast<char>(receivedByte);
+char   bleBuf[Config::MAX_COMMAND_LENGTH];
+size_t bleLen = 0;
 
-        // A complete response line has arrived.
-        if (c == '\n') {
+class ServerCallbacks : public NimBLEServerCallbacks {
+    void onConnect(NimBLEServer* server, NimBLEConnInfo& connectionInfo) override {
+        bleConnected = true;
+        Serial.println("[BLE] Client connected");
+    }
+    void onDisconnect(NimBLEServer* server, NimBLEConnInfo& connectionInfo, int reason) override {
+        bleConnected = false;
+        bleLen = 0;
+        Serial.println("[BLE] Client disconnected");
+        NimBLEDevice::startAdvertising();
+    }
+};
 
-            responseBuffer.trim();
-
-            if (responseBuffer.length() > 0) {
-
-                Serial.println();
-                Serial.println("========== STM32 UART RX ==========");
-
-                Serial.print("ASCII: ");
-                Serial.println(responseBuffer);
-
-                Serial.print("Length: ");
-                Serial.println(responseBuffer.length());
-
-                Serial.print("UART RX HEX: ");
-
-                for (size_t i = 0;
-                     i < responseBuffer.length();
-                     i++) {
-
-                    Serial.printf(
-                        "%02X ",
-                        static_cast<uint8_t>(responseBuffer[i])
-                    );
-                }
-
-                Serial.println();
-                Serial.println("===================================");
-
-                // Forward STM32 response to the BLE client.
-                sendBLEMessage(responseBuffer + "\n");
+class CommandCallbacks : public NimBLECharacteristicCallbacks {
+    void onWrite(NimBLECharacteristic* characteristic, NimBLEConnInfo& connectionInfo) override {
+        std::string value = characteristic->getValue();
+        for (char c : value) {
+            if (c == '\n') {
+                bleBuf[bleLen] = '\0';
+                String line(bleBuf);
+                line.trim();
+                line.toUpperCase();
+                bleLen = 0;
+                handleLine(line);
+            } else if (c != '\r') {
+                if (bleLen < Config::MAX_COMMAND_LENGTH - 1) bleBuf[bleLen++] = c;
+                else { bleLen = 0; sendBLEMessage("ERR COMMAND_TOO_LONG\n"); }
             }
-
-            responseBuffer = "";
         }
-        else if (c != '\r') {
+    }
+};
 
-            if (responseBuffer.length() <
-                Config::MAX_RESPONSE_LENGTH) {
-
-                responseBuffer += c;
-            }
-            else {
-                Serial.println(
-                    "[UART RX] ERROR: Response too long; resetting buffer"
-                );
-
-                responseBuffer = "";
-            }
+void pollUSBSerial() {
+    static char usbBuf[Config::MAX_COMMAND_LENGTH];
+    static size_t usbLen = 0;
+    while (Serial.available() > 0) {
+        char c = (char)Serial.read();
+        if (c == '\n') {
+            usbBuf[usbLen] = '\0';
+            String line(usbBuf);
+            line.trim();
+            line.toUpperCase();
+            usbLen = 0;
+            handleLine(line);
+        } else if (c != '\r') {
+            if (usbLen < Config::MAX_COMMAND_LENGTH - 1) usbBuf[usbLen++] = c;
+            else usbLen = 0;
         }
     }
 }
 
-// ============================================================
-// Setup
-// ============================================================
+void initializeBLE() {
+    NimBLEDevice::init(Config::DEVICE_NAME);
+    NimBLEServer* server = NimBLEDevice::createServer();
+    server->setCallbacks(new ServerCallbacks());
+    NimBLEService* service = server->createService(Config::SERVICE_UUID);
+    NimBLECharacteristic* rxCharacteristic = service->createCharacteristic(
+        Config::RX_CHAR_UUID,
+        NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR
+    );
+    rxCharacteristic->setCallbacks(new CommandCallbacks());
+    txCharacteristic = service->createCharacteristic(
+        Config::TX_CHAR_UUID,
+        NIMBLE_PROPERTY::NOTIFY | NIMBLE_PROPERTY::READ
+    );
+    service->start();
+    NimBLEAdvertising* advertising = NimBLEDevice::getAdvertising();
+    advertising->addServiceUUID(Config::SERVICE_UUID);
+    advertising->start();
+    Serial.printf("[BLE] Advertising as %s\n", Config::DEVICE_NAME);
+}
 
-void setup()
-{
+unsigned long lastBlink     = 0;
+bool          ledState      = false;
+uint32_t      lastTelemetry = 0;
+
+void setup() {
     Serial.begin(115200);
-    delay(500);
-
-    Serial.println();
-    Serial.println("====================================");
-    Serial.println(" WILLY WONKA BLE-UART DEBUG BRIDGE");
-    Serial.println("====================================");
-
-    // Status LED
     pinMode(Config::LED_PIN, OUTPUT);
     digitalWrite(Config::LED_PIN, LOW);
 
-    // Initialize UART2.
-    STM32.begin(
-        Config::UART_BAUD,
-        SERIAL_8N1,
-        Config::UART_RX_PIN,
-        Config::UART_TX_PIN
-    );
+    servosInit();
 
-    Serial.println("[UART] UART2 initialized");
-    Serial.print("[UART] Baud rate: ");
-    Serial.println(Config::UART_BAUD);
+    pinMode(Config::MOTOR_IN1, OUTPUT);
+    pinMode(Config::MOTOR_IN2, OUTPUT);
+    ledcAttachChannel(Config::MOTOR_ENA, Config::MOTOR_PWM_HZ, Config::MOTOR_PWM_BITS,
+                      Config::MOTOR_LEDC_CH);
+    motorCoast();
 
-    Serial.print("[UART] ESP32 TX GPIO: ");
-    Serial.println(Config::UART_TX_PIN);
+    pinMode(Config::ENC_A, INPUT_PULLUP);
+    pinMode(Config::ENC_B, INPUT);
+    encPrev = (uint8_t)((digitalRead(Config::ENC_A) << 1) | digitalRead(Config::ENC_B));
+    attachInterrupt(digitalPinToInterrupt(Config::ENC_A), encISR, CHANGE);
+    attachInterrupt(digitalPinToInterrupt(Config::ENC_B), encISR, CHANGE);
 
-    Serial.print("[UART] ESP32 RX GPIO: ");
-    Serial.println(Config::UART_RX_PIN);
-
-    Serial.println("[UART] Format: 8N1");
-
+    rail.last_ms = millis();
     initializeBLE();
-
-    Serial.println();
-    Serial.println("WILLY WONKA BLE-UART BRIDGE READY");
-    Serial.println("Waiting for BLE commands or USB Serial input...");
+    Serial.println("WILLY WONKA ESP32 READY (DIRECT STREAMING MODE)");
 }
 
-// ============================================================
-// Main loop
-// ============================================================
+void loop() {
+    if (bleConnected) {
+        digitalWrite(Config::LED_PIN, HIGH);
+    } else if (millis() - lastBlink >= 500) {
+        lastBlink = millis();
+        ledState = !ledState;
+        digitalWrite(Config::LED_PIN, ledState);
+    }
 
-void loop()
-{
-    // LED: On when Connected 
-    bool ledState =
-        bleConnected
-            ? HIGH
-            : LOW ;
-
-    digitalWrite(Config::LED_PIN, ledState);
-
-    // Receive commands typed into the Arduino Serial Monitor (USB)
     pollUSBSerial();
+    gripperUpdate();
+    railUpdate();
 
-    // Receive and debug STM32 UART responses.
-    pollSTM32UART();
+    if (bleConnected && millis() - lastTelemetry >= 200) {
+        lastTelemetry = millis();
+        char msg[96];
+        snprintf(msg, sizeof msg, "RAIL pos_cm=%.1f target_cm=%.1f fault=%d\n",
+                 railPosMm() / 10.0f, rail.target_mm / 10.0f, rail.fault ? 1 : 0);
+        sendBLEMessage(String(msg));
+    }
 
     delay(1);
 }
