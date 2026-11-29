@@ -44,6 +44,36 @@ GUI_MAP = {
 }
 
 
+# DH table (see report): rows are (theta, d, a, alpha); L2..L6 are the link lengths in mm.
+# Used only to give the dashboard the joint positions to draw; the tip itself still comes from fwd.fk.
+L2, L3, L4, L5, L6 = 150.0, 148.0, 160.0, 35.45, 148.23
+
+
+def _dh(th, d, a, al):
+    ct, st, ca, sa = math.cos(th), math.sin(th), math.cos(al), math.sin(al)
+    return np.array([[ct, -st * ca, st * sa, a * ct],
+                     [st, ct * ca, -ct * sa, a * st],
+                     [0.0, sa, ca, d],
+                     [0.0, 0.0, 0.0, 1.0]])
+
+
+def link_points(j):
+    """Side-view points [(r, z) ...] for shoulder, elbow, wrist bolt, gripper axis, tip.
+    r is the distance along the base heading from the rail carriage, z the height (mm)."""
+    d1, t2, t3, t4, t6 = j["d1"], *(math.radians(j[k]) for k in ("th2", "th3", "th4", "th6"))
+    rows = [(math.pi / 2, 0.0, 0.0, math.pi / 2), (0.0, d1, 0.0, -math.pi / 2), (-t2, L2, 0.0, math.pi / 2),
+            (t3, 0.0, L3, 0.0), (-t4 - t3, 0.0, L4, 0.0), (t4, 0.0, L5, math.pi / 2), (t6, L6, 0.0, 0.0)]
+    T, pts = np.eye(4), []
+    for row in rows:
+        T = T @ _dh(*row)
+        pts.append(T[:3, 3].copy())
+    out = []
+    for p in pts[2:]:                      # frame 2 = shoulder ... frame 6 = tip
+        r = (p[0] - d1) * math.sin(t2) + p[1] * math.cos(t2)
+        out.append([round(float(r), 2), round(float(p[2]), 2)])
+    return out
+
+
 class VelocityProfile:
     """Trapezoidal tip-speed profile along the path (triangular if the move is short)."""
 
@@ -82,6 +112,20 @@ def plan_path(p0, psi0, p1, psi1):
 def fk_pose(j):
     p, psi = pose(fk(*(j[k] for k in JOINTS)))
     return np.asarray(p, float), float(psi)
+
+
+def check_dh():
+    """The drawn geometry must end at the same tip as fwd.fk, otherwise the DH constants above are wrong."""
+    for j in (START, {"d1": 300.0, "th2": 30.0, "th3": 100.0, "th4": 60.0, "th6": 0.0}):
+        p, _ = fk_pose(j)
+        r, z = link_points(j)[-1]
+        b = math.radians(j["th2"])
+        q = np.array([j["d1"] + r * math.sin(b), r * math.cos(b), z])
+        if np.linalg.norm(p - q) > 0.5:
+            print(f"WARNING: DH constants in Robotics_node.py disagree with fwd.fk by {np.linalg.norm(p - q):.1f} mm "
+                  f"(drawing {np.round(q, 1)} vs fk {np.round(p, 1)}) - fix L2..L6")
+            return
+    print("DH link geometry matches fwd.fk")
 
 
 class Motion:
@@ -134,6 +178,28 @@ class Motion:
             self.status = "moving"
             self.seq += 1
         return {"ok": True, **{k: float(v) for k, v in sol.items()}}
+
+    def set_joint(self, msg):
+        """msg: {"key": "RAIL"|"BASE"|"ARM1"|"ARM2"|"G_ROT"|"G_JAW", "value": GUI units}. Manual override of one joint."""
+        try:
+            key, val = str(msg["key"]), float(msg["value"])
+        except (KeyError, TypeError, ValueError):
+            return {"ok": False, "error": "need key and numeric value"}
+        with self.lock:
+            if self.halted:
+                return {"ok": False, "error": "halted by E-stop (switch Stream on in the GUI to resume)"}
+            if self.job is not None:
+                return {"ok": False, "error": "busy: a move is already running"}
+            if key == "G_JAW":
+                self.jaw = val
+            elif key in GUI_MAP:
+                node, sc, off = GUI_MAP[key]
+                self.joints[node] = (val - off) / sc
+                self.tip, self.psi = fk_pose(self.joints)
+            else:
+                return {"ok": False, "error": f"unknown joint {key}"}
+            self.status, self.speed, self.last_tick = "manual", 0.0, None
+        return {"ok": True}
 
     def command_pick_place(self, msg):
         """msg: {"pick": {x, y, z}, "place": {x, y[, z]}} world frame, mm. Plans from the current state."""
@@ -230,6 +296,8 @@ class Motion:
             "tip": {"x": round(float(self.tip[0]), 2), "y": round(float(self.tip[1]), 2),
                     "z": round(float(self.tip[2]), 2), "psi": round(self.psi, 2)},
             "target": self.target,
+            "pts": link_points(self.joints),
+            "R": link_points(self.joints)[-1][0],
         }
 
 
@@ -291,6 +359,7 @@ class GuiHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
         for k, v in extra:
             self.send_header(k, v)
         self.end_headers()
@@ -330,6 +399,16 @@ class GuiHandler(BaseHTTPRequestHandler):
             print("E-STOP from GUI: motion halted")
         elif self.path == "/resume":
             motion.resume()
+        elif self.path == "/joint":
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                reply = motion.set_joint(json.loads(self.rfile.read(n) or b"{}"))
+            except (ValueError, json.JSONDecodeError):
+                reply = {"ok": False, "error": "bad JSON"}
+            body = json.dumps(reply).encode()
+            self._head(200, "application/json", [("Content-Length", str(len(body)))])
+            self.wfile.write(body)
+            return
         else:
             return self._head(404)
         self._head(200)
@@ -362,6 +441,7 @@ def handle_client(conn, addr):
 
 
 def main():
+    check_dh()
     threading.Thread(target=stream_loop, daemon=True).start()
     threading.Thread(target=build_workspace, daemon=True).start()
     gui = ThreadingHTTPServer((GUI_HOST, GUI_PORT), GuiHandler)
