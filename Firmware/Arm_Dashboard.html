@@ -39,14 +39,20 @@
       box-shadow: 0 0 12px rgba(56, 189, 248, 0.8);
       border: 2px solid #e0f2fe;
     }
+    /* the two views sit side by side; column widths and aspect ratios are set from the workspace bounds (applyAspects) */
+    #viewsRow { display: grid; gap: 0.5rem; grid-template-columns: 1fr; align-items: start; }
+    #sidePanel { aspect-ratio: var(--asA, 0.95); }
+    #topPanel  { aspect-ratio: var(--asB, 2.2); }
+    @media (max-width: 1023px) { #sidePanel { max-width: 480px; width: 100%; margin: 0 auto; } }
+    @media (min-width: 1024px) { #viewsRow { grid-template-columns: var(--colA, 1fr) var(--colB, 2fr); } }
     .slider-purple::-webkit-slider-thumb {
       background: #818cf8 !important;
       box-shadow: 0 0 12px rgba(129, 140, 248, 0.8) !important;
     }
   </style>
 </head>
-<body class="p-2 lg:h-screen lg:overflow-hidden">
-  <div class="lg:h-full flex flex-col gap-2 max-w-[1700px] mx-auto">
+<body class="p-2">
+  <div class="flex flex-col gap-2 max-w-[1700px] mx-auto">
 
     <header class="card-panel px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2"><span class="text-sky-400 text-lg">⚙</span><h1 class="text-sm font-extrabold tracking-wide text-white uppercase">Mechatronics 6-DOF Arm</h1></div>
@@ -89,9 +95,9 @@
       <button id="btnRailCounts" type="button" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-white font-semibold text-[11px] border border-slate-700 transition" title="Log raw encoder counts (RAIL_COUNTS)">Counts</button>
     </div>
 
-    <div class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-2">
+    <div class="grid grid-cols-1 lg:grid-cols-[400px_minmax(0,1fr)] gap-2">
 
-      <div class="lg:col-span-4 flex flex-col gap-2 min-h-0">
+      <div class="flex flex-col gap-2 min-h-0">
         <div class="card-panel p-2 space-y-1 flex-none">
           <div class="flex items-center gap-2 text-xs"><span class="w-5 h-5 shrink-0 rounded-full bg-slate-800 border border-slate-700 text-emerald-400 text-[10px] font-bold flex items-center justify-center">01</span><span class="flex-1 font-semibold text-white truncate">Rail</span><span id="lim-RAIL" class="mono text-[10px] text-slate-400">0–83.5</span><code class="mono text-[10px] text-slate-500">RAIL</code><input type="number" step="0.1" id="num-RAIL" value="0.0" class="w-16 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 focus:border-sky-400 mono text-xs font-bold text-emerald-400 text-right outline-none"><span class="w-4 mono text-slate-400">cm</span></div>
           <div class="flex items-center gap-2 text-xs"><span class="w-5 h-5 shrink-0 rounded-full bg-slate-800 border border-slate-700 text-amber-400 text-[10px] font-bold flex items-center justify-center">02</span><span class="flex-1 font-semibold text-white truncate">Base rotation</span><span id="lim-BASE" class="mono text-[10px] text-slate-400">0–180</span><code class="mono text-[10px] text-slate-500">BASE</code><input type="number" step="0.5" id="num-BASE" value="0.0" class="w-16 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 focus:border-sky-400 mono text-xs font-bold text-amber-400 text-right outline-none"><span class="w-4 mono text-slate-400">°</span></div>
@@ -103,21 +109,27 @@
         <div id="tipPanel" class="flex-none card-panel px-2 py-1.5 grid grid-cols-6 gap-1 text-center"><div><div class="text-[10px] text-slate-400 uppercase">X mm</div><div id="readoutX" class="mono text-sm font-bold text-white">1035.0</div></div><div><div class="text-[10px] text-slate-400 uppercase">Y mm</div><div id="readoutY" class="mono text-sm font-bold text-white">0.0</div></div><div><div class="text-[10px] text-slate-400 uppercase">Z mm</div><div id="readoutZ" class="mono text-sm font-bold text-white">100.0</div></div><div><div class="text-[10px] text-slate-400 uppercase">Yaw deg</div><div id="readoutPsi" class="mono text-sm font-bold text-white">-90.0</div></div><div><div class="text-[10px] text-slate-400 uppercase">Reach R</div><div id="readoutR" class="mono text-sm font-bold text-white">200.0</div></div><div><div class="text-[10px] text-slate-400 uppercase">Tip mm/s</div><div id="readoutV" class="mono text-sm font-bold text-white">0.0</div></div></div>
         <div class="flex-none flex items-center justify-between gap-3 px-1 text-[11px] mono"><span id="nodeStatus" class="text-slate-400">idle</span><span id="nodeTarget" class="text-sky-300">target: 1035, 0, 100, yaw 0</span></div>
         <button id="estopBtn" type="button" class="flex-none w-full py-2 rounded-xl bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white font-extrabold text-sm uppercase tracking-widest transition ring-2 ring-rose-400/40">■ Emergency Stop <span class="opacity-70 font-semibold normal-case tracking-normal text-xs ml-1">(Esc)</span></button>
-        <section class="card-panel overflow-hidden flex flex-col flex-1 min-h-[90px]">
+        <section class="card-panel overflow-hidden flex flex-col flex-1 min-h-[120px]">
           <div class="px-3 py-1 border-b border-slate-800 flex justify-between items-center bg-slate-900/80"><span class="text-[11px] font-bold mono text-slate-400 uppercase">ESP32 / nRF / node log</span><button id="btnClearLog" type="button" class="text-[11px] text-slate-400 hover:text-white mono transition">Clear</button></div>
           <div id="terminalLog" class="px-3 py-1 flex-1 min-h-0 overflow-y-auto mono text-xs space-y-0.5 text-slate-400 bg-slate-950"><div>[SYSTEM] Arm dashboard initialized.</div></div>
         </section>
       </div>
 
-      <div class="lg:col-span-8 flex flex-col gap-2 min-h-[560px] lg:min-h-0">
-        <div class="card-panel relative overflow-hidden bg-slate-950 flex-[5] min-h-0">
-          <canvas id="armCanvas" class="absolute inset-0 w-full h-full block" width="1010" height="318"></canvas>
-          <div class="absolute bottom-1 left-2 flex items-center gap-2 pointer-events-none"><span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Side view · R–Z · <span class="text-sky-300">shaded = tip workspace</span></span><span id="txPreview" class="mono text-[10px] text-emerald-400">Ready</span></div>
-        </div>
-        <div class="card-panel relative overflow-hidden bg-slate-950 flex-[4] min-h-0">
-          <canvas id="topCanvas" class="absolute inset-0 w-full h-full block" width="1010" height="255"></canvas>
-          <span class="absolute top-2 left-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 pointer-events-none">Top view · X–Y · <span class="text-sky-300">shaded = tip workspace (all heights)</span> · <span class="text-rose-300">red = rail keep-out radius</span></span>
-          <span id="topInfo" class="absolute top-1.5 right-2 mono text-[11px] text-sky-300 bg-slate-900/80 px-2 py-0.5 rounded border border-slate-800 pointer-events-none">RAIL 83.5 cm | BASE 90.0°</span>
+      <div class="min-w-0">
+        <div id="viewsRow">
+          <div id="sidePanel" class="card-panel overflow-hidden bg-slate-950 flex flex-col min-w-0">
+            <div class="flex-none h-[26px] px-2 flex items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/60 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <span class="truncate">Side view · R–Z · mm</span><span id="txPreview" class="mono normal-case text-emerald-400 truncate">Ready</span>
+            </div>
+            <div class="relative flex-1 min-h-0"><canvas id="armCanvas" class="absolute inset-0 w-full h-full block" width="400" height="400"></canvas></div>
+          </div>
+          <div id="topPanel" class="card-panel overflow-hidden bg-slate-950 flex flex-col min-w-0">
+            <div class="flex-none h-[26px] px-2 flex items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/60 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <span class="truncate">Top view · X–Y · mm · <span class="text-sky-300">shaded = tip workspace</span> · <span class="text-rose-300">red = rail keep-out</span></span>
+              <span id="topInfo" class="mono normal-case text-[11px] text-sky-300 whitespace-nowrap">RAIL -- | BASE --</span>
+            </div>
+            <div class="relative flex-1 min-h-0"><canvas id="topCanvas" class="absolute inset-0 w-full h-full block" width="800" height="400"></canvas></div>
+          </div>
         </div>
       </div>
 
@@ -354,7 +366,9 @@
           connectBtn.disabled = true;
 
           bleDevice = await navigator.bluetooth.requestDevice({
-            filters: [{ services: [BLE_SERVICE] }],
+            // match by advertised service OR by name: a 128-bit UUID plus the name often does not fit in one
+            // advertising packet, so the service may be missing from what Chrome sees
+            filters: [{ services: [BLE_SERVICE] }, { name: 'WILLY_WONKA' }, { namePrefix: 'WILLY' }],
             optionalServices: [BLE_SERVICE]
           });
 
@@ -497,44 +511,107 @@
       await sendDataToESP32('RAIL_ZERO:0');
     });
 
-    function drawArmCanvas(fk) {
-      const rect = armCanvas.parentElement.getBoundingClientRect();
-      const w = Math.floor(rect.width);
-      const h = Math.floor(rect.height);
-      if (w === 0 || h === 0) return;
+    // ---- shared view helpers: tight bounds, plot rectangle, labelled grid ----
+    const VIEW = { hdr: 26, gL: 40, gR: 8, gT: 8, gB: 20, H0: 430 };
+    const rnd10 = (v, up) => (up ? Math.ceil(v / 10) : Math.floor(v / 10)) * 10;
 
-      if (armCanvas.width !== w || armCanvas.height !== h) {
-        armCanvas.width = w;
-        armCanvas.height = h;
+    function sideBounds() {
+      if (WS && WS._sb) return WS._sb;
+      let x0 = -20, x1 = 370, y0 = WS ? 0 : -140, y1 = 310;
+      if (WS && WS.side) for (const [r, z] of WS.side) { x0 = Math.min(x0, r); x1 = Math.max(x1, r); y0 = Math.min(y0, z); y1 = Math.max(y1, z); }
+      const b = { x0: rnd10(x0, 0), x1: rnd10(x1, 1), y0: rnd10(y0, 0), y1: rnd10(y1, 1) };
+      if (WS) WS._sb = b;
+      return b;
+    }
+
+    function topBounds() {
+      if (WS && WS._tb) return WS._tb;
+      let x0 = -70, x1 = RAIL_MAX_MM + 330, y0 = -330, y1 = 330;
+      if (WS && WS.top && WS.keepout) {
+        const T = WS.top, k = WS.keepout;
+        x0 = Math.min(0, k.x0 - k.radius); x1 = Math.max(RAIL_MAX_MM, k.x1 + k.radius); y0 = -k.radius; y1 = k.radius;
+        for (const [iy, a, b] of T.runs) {
+          x0 = Math.min(x0, T.x0 + a * T.cell); x1 = Math.max(x1, T.x0 + (b + 1) * T.cell);
+          y0 = Math.min(y0, T.y0 + iy * T.cell); y1 = Math.max(y1, T.y0 + (iy + 1) * T.cell);
+        }
       }
-      const W = armCanvas.width;
-      const H = armCanvas.height;
-      ctx.clearRect(0, 0, W, H);
+      const b = { x0: rnd10(x0, 0), x1: rnd10(x1, 1), y0: rnd10(y0, 0), y1: rnd10(y1, 1) };
+      if (WS) WS._tb = b;
+      return b;
+    }
+
+    // panel widths follow the content's aspect ratio, so neither view has dead space around the drawing
+    function applyAspects() {
+      const { hdr, gL, gR, gT, gB, H0 } = VIEW, ph = H0 - hdr - gT - gB;
+      const sb = sideBounds(), tb = topBounds();
+      const wS = (sb.x1 - sb.x0) * ph / (sb.y1 - sb.y0) + gL + gR;
+      const wT = (tb.x1 - tb.x0) * ph / (tb.y1 - tb.y0) + gL + gR;
+      const st = document.getElementById('viewsRow').style;
+      st.setProperty('--asA', (wS / H0).toFixed(3)); st.setProperty('--asB', (wT / H0).toFixed(3));
+      st.setProperty('--colA', Math.round(wS) + 'fr'); st.setProperty('--colB', Math.round(wT) + 'fr');
+    }
+
+    function sizeCanvas(cv, cx) {
+      const rect = cv.parentElement.getBoundingClientRect();
+      const w = Math.floor(rect.width), h = Math.floor(rect.height);
+      if (w === 0 || h === 0) return null;
+      const dpr = window.devicePixelRatio || 1;
+      if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+      cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      cx.clearRect(0, 0, w, h);
+      return { W: w, H: h };
+    }
+
+    function plotRect(W, H, B) {
+      const { gL, gR, gT, gB } = VIEW;
+      const sc = Math.min((W - gL - gR) / (B.x1 - B.x0), (H - gT - gB) / (B.y1 - B.y0));
+      const pw = (B.x1 - B.x0) * sc, ph = (B.y1 - B.y0) * sc;
+      const left = gL + ((W - gL - gR) - pw) / 2, top = gT + ((H - gT - gB) - ph) / 2;
+      return { sc, left, top, right: left + pw, bottom: top + ph, toS: (x, y) => [left + (x - B.x0) * sc, top + (B.y1 - y) * sc] };
+    }
+
+    function gridLabel(c, text, x, y, align, base, color = '#cbd5e1') {
+      c.textAlign = align; c.textBaseline = base;
+      c.lineWidth = 3; c.strokeStyle = 'rgba(2,6,23,0.9)'; c.strokeText(text, x, y);
+      c.fillStyle = color; c.fillText(text, x, y);
+    }
+
+    function drawGrid(c, P, B, step) {
+      const labelStep = P.sc * step < 30 ? step * 2 : step;
+      c.save();
+      c.beginPath(); c.rect(P.left, P.top, P.right - P.left, P.bottom - P.top); c.clip();
+      for (let x = Math.ceil(B.x0 / step) * step; x <= B.x1; x += step) {
+        const [sx] = P.toS(x, 0);
+        c.strokeStyle = x === 0 ? '#64748b' : (x % (step * 2) === 0 ? '#2b3a52' : '#1c2638'); c.lineWidth = x === 0 ? 1.5 : 1;
+        c.beginPath(); c.moveTo(sx, P.top); c.lineTo(sx, P.bottom); c.stroke();
+      }
+      for (let y = Math.ceil(B.y0 / step) * step; y <= B.y1; y += step) {
+        const [, sy] = P.toS(0, y);
+        c.strokeStyle = y === 0 ? '#64748b' : (y % (step * 2) === 0 ? '#2b3a52' : '#1c2638'); c.lineWidth = y === 0 ? 1.5 : 1;
+        c.beginPath(); c.moveTo(P.left, sy); c.lineTo(P.right, sy); c.stroke();
+      }
+      c.restore();
+      c.strokeStyle = '#334155'; c.lineWidth = 1; c.strokeRect(P.left, P.top, P.right - P.left, P.bottom - P.top);
+      c.font = '600 11px ui-monospace, monospace';
+      for (let x = Math.ceil(B.x0 / labelStep) * labelStep; x <= B.x1; x += labelStep) {
+        const [sx] = P.toS(x, 0); gridLabel(c, String(x), sx, P.bottom + 4, 'center', 'top');
+      }
+      for (let y = Math.ceil(B.y0 / labelStep) * labelStep; y <= B.y1; y += labelStep) {
+        const [, sy] = P.toS(0, y); gridLabel(c, String(y), P.left - 5, sy, 'right', 'middle');
+      }
+    }
+
+    function drawArmCanvas(fk) {
+      const sz = sizeCanvas(armCanvas, ctx);
+      if (!sz) return;
+      const { W, H } = sz;
 
       if (!fk.pts) return;
 
-      const scale = Math.min((W - 24) / 493.0, (H - 28) / 430.0);
-      const originX = 12 + 150.0 * scale;
-      const originY = H - 20;
-
-      function toScreen(r, z) {
-        return [originX + r * scale, originY - z * scale];
-      }
-
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 1;
-      for (let r = 0; r <= 350; r += 50) {
-        const [sx] = toScreen(r, 0);
-        ctx.beginPath();
-        ctx.moveTo(sx, 0); ctx.lineTo(sx, H);
-        ctx.stroke();
-      }
-      for (let z = -50; z <= 250; z += 50) {
-        const [, sy] = toScreen(0, z);
-        ctx.beginPath();
-        ctx.moveTo(0, sy); ctx.lineTo(W, sy);
-        ctx.stroke();
-      }
+      const SB = sideBounds(), P = plotRect(W, H, SB), toScreen = P.toS;
+      drawGrid(ctx, P, SB, 50);
+      ctx.save();
+      ctx.beginPath(); ctx.rect(P.left, P.top, P.right - P.left, P.bottom - P.top); ctx.clip();
 
       const [t0x, t0y] = toScreen(-20, 0);
       const [t1x, t1y] = toScreen(370, 0);
@@ -615,6 +692,7 @@
       }
       const [shx, shy] = toScreen(pShoulder[0], pShoulder[1]);
       const [elx, ely] = toScreen(pElbow[0], pElbow[1]);
+      // labels show the real link angles from +R (the node's th3 and -th4), not the servo commands
       const angLink1 = fk.t1_deg;
       const angLink2 = -fk.t2_deg;
       relAngle(shx, shy, 0, -t1, '#fca5a5', fmt(angLink1));
@@ -632,6 +710,7 @@
         ctx.fillStyle = col;
         ctx.fillText(`${name}${!isFinite(v) ? '--' : i < 3 ? fmt(v) : v.toFixed(1) + '°'}`, W - 8, 14 + i * 15);
       });
+      ctx.restore();
       ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
     }
 
@@ -642,34 +721,15 @@
     let topTarget = null;
 
     function renderTop() {
-      const rect = topCanvas.parentElement.getBoundingClientRect();
-      const w = Math.floor(rect.width);
-      const h = Math.floor(rect.height);
-      if (w === 0 || h === 0) return;
-
-      if (topCanvas.width !== w || topCanvas.height !== h) {
-        topCanvas.width = w;
-        topCanvas.height = h;
-      }
-      const W = topCanvas.width;
-      const H = topCanvas.height;
       const c = topCtx;
-      c.clearRect(0, 0, W, H);
+      const sz = sizeCanvas(topCanvas, c);
+      if (!sz) return;
+      const { W, H } = sz;
 
-      const padL = 10, padR = 10, padB = 28, padT = 30;
-      const SWING_MM = 320;
-      const midY = padT + (H - padB - padT) / 2;
-      const scale = Math.min((W - padL - padR) / (RAIL_MAX_MM + 2 * SWING_MM), (H - padT - padB) / (2 * SWING_MM));
-      const x0 = (W - (RAIL_MAX_MM + 2 * SWING_MM) * scale) / 2;
-      const toS = (x, y) => [x0 + (x + SWING_MM) * scale, midY - y * scale];
-
-      c.strokeStyle = '#1e293b'; c.lineWidth = 1;
-      for (let x = -300; x <= RAIL_MAX_MM + 300; x += 100) {
-        const [sx] = toS(x, 0); c.beginPath(); c.moveTo(sx, padT); c.lineTo(sx, H - padB); c.stroke();
-      }
-      for (let y = -300; y <= 300; y += 100) {
-        const [, sy] = toS(0, y); c.beginPath(); c.moveTo(padL, sy); c.lineTo(W - padR, sy); c.stroke();
-      }
+      const TB = topBounds(), P = plotRect(W, H, TB), toS = P.toS, scale = P.sc;
+      drawGrid(c, P, TB, 100);
+      c.save();
+      c.beginPath(); c.rect(P.left, P.top, P.right - P.left, P.bottom - P.top); c.clip();
 
       if (WS) {
         const T = WS.top, k = WS.keepout;
@@ -686,10 +746,8 @@
       const [r0x, r0y] = toS(0, 0), [r1x] = toS(RAIL_MAX_MM, 0);
       c.strokeStyle = '#475569'; c.lineWidth = 6; c.lineCap = 'round';
       c.beginPath(); c.moveTo(r0x, r0y); c.lineTo(r1x, r0y); c.stroke();
-      c.fillStyle = '#94a3b8'; c.font = '10px ui-monospace, monospace'; c.textAlign = 'center';
-      for (const x of [0, 250, 500, 750, RAIL_MAX_MM]) {
-        const [sx, sy] = toS(x, 0); c.fillText((x / 10) + ' cm', sx, H - 10);
-      }
+      c.font = '600 11px ui-monospace, monospace';
+      gridLabel(c, `rail ${RAIL_MAX_MM / 10} cm`, r1x, r0y + 10, 'center', 'top', '#fdba74');
 
       const cx = topAnim.rail, bRad = topAnim.base * Math.PI / 180, R = topAnim.R;
       const [px, py] = toS(cx, 0);
@@ -716,6 +774,7 @@
       c.fillStyle = '#4ade80';
       c.beginPath(); c.arc(tx, ty, 5, 0, Math.PI * 2); c.fill();
 
+      c.restore();
       topInfo.textContent = `RAIL ${(cx / 10).toFixed(1)} cm | BASE ${topAnim.base.toFixed(1)}°`;
     }
 
@@ -740,7 +799,7 @@
     const NODE_URL = new URLSearchParams(location.search).get('node') ||
       (location.protocol.startsWith('http') ? location.origin : 'http://127.0.0.1:8765');
     const STREAM_MIN_MS = 50;
-    const JOINT_LIMITS = { RAIL: [0, 83.5], BASE: [0, 180], ARM1: [15, 150], ARM2: [25, 155], G_ROT: [0, 180], G_JAW: [0, 180] };
+    const JOINT_LIMITS = { RAIL: [0, 83.5], BASE: [0, 180], ARM1: [15, 155], ARM2: [45, 90], G_ROT: [0, 180], G_JAW: [0, 180] };
     const clampJoint = (k, v) => Math.min(JOINT_LIMITS[k][1], Math.max(JOINT_LIMITS[k][0], v));
     for (const k in JOINT_LIMITS) byId('lim-' + k).textContent = `${JOINT_LIMITS[k][0]}\u2013${JOINT_LIMITS[k][1]}`;
     const MOVE_DEADBAND = { RAIL: 0.05, def: 0.2 };
@@ -755,7 +814,7 @@
     // No kinematics in the browser: everything drawn or shown comes from the node's stream.
     function computeFK() {
       if (!(S && tip && info.pts)) return null;
-      return { rail_mm: S.RAIL * 10, base_deg: S.BASE, t1_deg: S.ARM1, t2_deg: S.ARM2, R: info.R, pts: info.pts, X: tip.x, Y: tip.y, Z: tip.z };
+      return { rail_mm: S.RAIL * 10, base_deg: S.BASE, t1_deg: info.joints.th3, t2_deg: info.joints.th4, R: info.R, pts: info.pts, X: tip.x, Y: tip.y, Z: tip.z };
     }
 
     const servoCmd = k => (S && S[k] != null) ? S[k] : null;
@@ -849,7 +908,7 @@
 
     async function loadWorkspace() {
       for (let i = 0; i < 60 && !WS; i++) {
-        try { const j = await (await fetch(NODE_URL + '/workspace')).json(); if (j.ready) { WS = j; return; } } catch (e) {}
+        try { const j = await (await fetch(NODE_URL + '/workspace')).json(); if (j.ready) { WS = j; applyAspects(); return; } } catch (e) {}
         await new Promise(r => setTimeout(r, 1000));
       }
     }
@@ -878,6 +937,7 @@
       updateStmStatusWatchdog();
     }, 250);
 
+    applyAspects();
     refreshView();
 
     async function emergencyStop() {

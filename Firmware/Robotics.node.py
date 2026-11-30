@@ -33,15 +33,33 @@ JOINTS = ("d1", "th2", "th3", "th4", "th6")
 START = {"d1": 120.0, "th2": 0.0, "th3": 60.0, "th4": 20.0, "th6": 0.0}
 
 # node joint -> GUI joint:  gui_value = scale * node_value + offset
-# GUI units: RAIL in cm; BASE (th2: 0 = +Y, 90 = +X), ARM1 (th3), ARM2 (th4) in kinematic degrees (the GUI's
-# CAL_DEFAULTS turn them into servo degrees); G_ROT in servo degrees: th6 = 0 is assumed to be servo centre (90).
+# GUI units: RAIL in cm; BASE (th2: 0 = +Y, 90 = +X); G_ROT in servo degrees: th6 = 0 is assumed to be servo centre (90).
 GUI_MAP = {
     "RAIL":  ("d1",  0.1, 0.0),
     "BASE":  ("th2", 1.0, 0.0),
-    "ARM1":  ("th3", 1.0, 0.0),
-    "ARM2":  ("th4", 1.0, 0.0),
     "G_ROT": ("th6", 1.0, 90.0),
 }
+
+# ARM1 / ARM2 are servo degrees (what the ESP receives):
+#   shoulder servo = SH_OFF - th3     90 = upper arm vertical, increasing = clockwise (side view, +R to the right)
+#   elbow servo    = EL_OFF - th4     90 = forearm horizontal (th4 = 0), increasing = forearm turns anticlockwise (up);
+#                                     th4 > 0 (forearm pointing down) therefore gives servo values below 90
+# Set ELBOW_RELATIVE = True if the elbow servo is mounted on the elbow joint and is measured from the upper arm instead of
+# from horizontal: then servo = EL_OFF - (th3 + th4) and EL_OFF must be re-measured (180 = straight, 0 = folded back).
+SH_OFF = 180.0
+EL_OFF = 90.0
+ELBOW_RELATIVE = False
+
+
+def elbow_servo(j):
+    return EL_OFF - (j["th3"] + j["th4"] if ELBOW_RELATIVE else j["th4"])
+
+
+def to_gui(j):
+    g = {k: round(sc * j[n] + off, 3) for k, (n, sc, off) in GUI_MAP.items()}
+    g["ARM1"] = round(SH_OFF - j["th3"], 3)
+    g["ARM2"] = round(elbow_servo(j), 3)
+    return g
 
 
 # DH table (see report): rows are (theta, d, a, alpha); L2..L6 are the link lengths in mm.
@@ -192,6 +210,14 @@ class Motion:
                 return {"ok": False, "error": "busy: a move is already running"}
             if key == "G_JAW":
                 self.jaw = val
+            elif key == "ARM1":
+                e = elbow_servo(self.joints)                                # elbow servo stays where it is
+                self.joints["th3"] = SH_OFF - val
+                self.joints["th4"] = EL_OFF - e - (self.joints["th3"] if ELBOW_RELATIVE else 0.0)
+                self.tip, self.psi = fk_pose(self.joints)
+            elif key == "ARM2":
+                self.joints["th4"] = EL_OFF - val - (self.joints["th3"] if ELBOW_RELATIVE else 0.0)
+                self.tip, self.psi = fk_pose(self.joints)
             elif key in GUI_MAP:
                 node, sc, off = GUI_MAP[key]
                 self.joints[node] = (val - off) / sc
@@ -282,7 +308,7 @@ class Motion:
                 self.halted, self.status = False, "idle"
 
     def snapshot(self):
-        gui = {g: round(sc * self.joints[n] + off, 3) for g, (n, sc, off) in GUI_MAP.items()}
+        gui = to_gui(self.joints)
         gui["G_JAW"] = self.jaw
         return {
             "t": round(time.time(), 3),

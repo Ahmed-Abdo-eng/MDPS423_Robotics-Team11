@@ -6,9 +6,9 @@ RAIL_D = 835                     # rail length d (d1 range is 0..RAIL_D)
 
 # servo limits in degrees
 LIM_TH2 = (0.0, 180.0)
-LIM_TH3 = (30.0, 135.0)             # measured from horizontal
-LIM_TH4 = (0.0, 65.0)             # measured from horizontal (+ = forearm pointing down)
-SUM_LIM = (10.0, 145.0)             # allowed th3 + th4 (internal elbow angle 35..170 deg)
+LIM_TH3 = (25.0, 135.0)             # measured from horizontal (min lowered from 30 so the tip reaches the ground out to R ~ 313)
+LIM_TH4 = (0.0, 75.0)             # measured from horizontal (+ = forearm pointing down); max raised from 65 to reach the ground at R = 100
+SUM_LIM = (10.0, 160.0)             # allowed th3 + th4 (internal elbow angle 20..170 deg); max raised from 145 to reach the ground at R = 100
 R_MIN = 87.6                        # carriage clearance: minimum horizontal reach of the tip (same unit as links)
 LIM_TH6 = (-180.0, 180.0)           # set to your wrist servo range
 
