@@ -115,7 +115,7 @@
         </section>
       </div>
 
-      <div class="min-w-0">
+      <div class="min-w-0 flex flex-col gap-2">
         <div id="viewsRow">
           <div id="sidePanel" class="card-panel overflow-hidden bg-slate-950 flex flex-col min-w-0">
             <div class="flex-none h-[26px] px-2 flex items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/60 text-[10px] font-bold uppercase tracking-wider text-slate-400">
@@ -129,6 +129,25 @@
               <span id="topInfo" class="mono normal-case text-[11px] text-sky-300 whitespace-nowrap">RAIL -- | BASE --</span>
             </div>
             <div class="relative flex-1 min-h-0"><canvas id="topCanvas" class="absolute inset-0 w-full h-full block" width="800" height="400"></canvas></div>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-[minmax(0,440px)_minmax(0,1fr)] gap-2">
+          <div class="card-panel overflow-hidden bg-slate-950 flex flex-col min-w-0">
+            <div class="flex-none h-[26px] px-2 flex items-center border-b border-slate-800 bg-slate-900/60 text-[10px] font-bold uppercase tracking-wider text-slate-400">Live vision · ArUco planes + produce</div>
+            <div class="relative w-full" style="aspect-ratio: 4 / 3">
+              <img id="camFeed" alt="Live camera" class="absolute inset-0 w-full h-full object-contain hidden">
+              <span id="camPlaceholder" class="absolute inset-0 flex items-center justify-center mono text-xs text-slate-500 text-center px-4">Waiting for vision_master.py camera stream...</span>
+            </div>
+          </div>
+          <div class="card-panel p-2 flex flex-col gap-2 text-xs min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-slate-400 font-bold uppercase text-[10px] mr-1">Mode</span>
+              <button data-mode="manual" class="mode-btn px-2.5 py-1 rounded-lg font-bold text-[11px] uppercase bg-sky-600 text-white transition">Manual</button>
+              <button data-mode="sort" class="mode-btn px-2.5 py-1 rounded-lg font-bold text-[11px] uppercase bg-slate-800 hover:bg-slate-700 text-slate-300 transition">Pick &amp; Sort</button>
+            </div>
+            <div class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 flex items-start gap-2 min-w-0"><span class="text-[10px] uppercase font-bold text-amber-400 pt-0.5">Action</span><span id="visionState" class="mono text-white font-semibold break-words min-w-0">--</span></div>
+            <div class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 flex items-start gap-2 min-w-0"><span class="text-[10px] uppercase font-bold text-emerald-400 pt-0.5">Sees</span><span id="visionSees" class="mono text-slate-300 break-words min-w-0">--</span></div>
+            <p class="text-[11px] text-slate-500">Stay in Manual until all 6 planes are drawn solid in the top view, then switch to Pick &amp; Sort: the plane positions lock and the arm starts sorting. Esc / the red button stops it.</p>
           </div>
         </div>
       </div>
@@ -743,6 +762,25 @@
         c.arc(rx0, rcy, rs, Math.PI / 2, 3 * Math.PI / 2); c.arc(rx1, rcy, rs, -Math.PI / 2, Math.PI / 2); c.closePath(); c.fill();
       }
 
+      if (info && info.planes) {                                  // sorting planes from vision_master (dashed = marker not seen)
+        c.font = 'bold 10px ui-monospace, monospace';
+        for (const k of Object.keys(info.planes)) {
+          const pl = info.planes[k], col = pl.color || '#38bdf8';
+          const [xTL, yTL] = toS(pl.x - pl.w / 2, pl.y + pl.h / 2), [xBR, yBR] = toS(pl.x + pl.w / 2, pl.y - pl.h / 2);
+          const pw = xBR - xTL, ph = yBR - yTL;
+          c.fillStyle = pl.key === 'main_pick' ? 'rgba(56,189,248,0.16)' : 'rgba(15,23,42,0.72)';
+          c.fillRect(xTL, yTL, pw, ph);
+          c.strokeStyle = col; c.lineWidth = pl.seen ? 2.2 : 1.2;
+          if (!pl.seen) c.setLineDash([4, 3]);
+          c.strokeRect(xTL, yTL, pw, ph); c.setLineDash([]);
+          if (pl.key !== 'main_pick') {                           // 2 x 2 slots
+            c.strokeStyle = 'rgba(148,163,184,0.28)'; c.lineWidth = 1; c.beginPath();
+            c.moveTo(xTL + pw / 2, yTL); c.lineTo(xTL + pw / 2, yBR); c.moveTo(xTL, yTL + ph / 2); c.lineTo(xBR, yTL + ph / 2); c.stroke();
+          }
+          gridLabel(c, `ID${pl.id} ${pl.title}`, xTL + pw / 2, pl.y >= 0 ? yTL - 4 : yBR + 4, 'center', pl.y >= 0 ? 'bottom' : 'top', col);
+        }
+      }
+
       const [r0x, r0y] = toS(0, 0), [r1x] = toS(RAIL_MAX_MM, 0);
       c.strokeStyle = '#475569'; c.lineWidth = 6; c.lineCap = 'round';
       c.beginPath(); c.moveTo(r0x, r0y); c.lineTo(r1x, r0y); c.stroke();
@@ -819,6 +857,31 @@
 
     const servoCmd = k => (S && S[k] != null) ? S[k] : null;
 
+    // ---- vision: mode switch, status text, camera feed ----
+    const camFeed = byId('camFeed'), camPlaceholder = byId('camPlaceholder');
+    function highlightMode(mode) {
+      document.querySelectorAll('.mode-btn').forEach(b => {
+        b.className = 'mode-btn px-2.5 py-1 rounded-lg font-bold text-[11px] uppercase transition ' +
+          (b.dataset.mode === mode ? 'bg-sky-600 text-white shadow' : 'bg-slate-800 hover:bg-slate-700 text-slate-300');
+      });
+    }
+    document.querySelectorAll('.mode-btn').forEach(btn => btn.addEventListener('click', async () => {
+      const m = btn.dataset.mode; highlightMode(m);
+      await fetch(NODE_URL + '/mode', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ mode: m }) }).catch(() => {});
+      logToTerminal(`[MODE] ${m.toUpperCase()}`, 'text-sky-300');
+    }));
+    setInterval(async () => {
+      if (!nodeUp) return;
+      try {
+        const res = await fetch(NODE_URL + '/frame.jpg?t=' + Date.now());
+        if (res.status !== 200) return;
+        const url = URL.createObjectURL(await res.blob());
+        if (camFeed.dataset.objUrl) URL.revokeObjectURL(camFeed.dataset.objUrl);
+        camFeed.dataset.objUrl = url; camFeed.src = url;
+        camFeed.classList.remove('hidden'); camPlaceholder.classList.add('hidden');
+      } catch (e) {}
+    }, 200);
+
     const manualHold = {};
     function refreshView() {
       if (S && tip) {
@@ -835,6 +898,9 @@
         byId('readoutPsi').textContent = tip.psi.toFixed(1);
         byId('readoutR').textContent = (info.R ?? 0).toFixed(1);
         byId('readoutV').textContent = (info.speed || 0).toFixed(1);
+        if (info.mode) highlightMode(info.mode);
+        if (info.vision_state) byId('visionState').textContent = info.vision_state;
+        if (info.vision_sees) byId('visionSees').textContent = info.vision_sees;
         const st = byId('nodeStatus');
         st.textContent = info.status || '';
         st.className = (info.halted || (info.status || '').startsWith('aborted')) ? 'text-rose-400' : 'text-slate-400';
