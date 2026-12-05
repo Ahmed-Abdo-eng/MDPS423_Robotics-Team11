@@ -73,12 +73,12 @@
         <div class="bg-slate-900/90 px-2.5 py-1 rounded-lg border border-slate-800 flex items-center gap-2">
           <span id="bleDot" class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>
           <span id="bleStatusText" class="font-bold tracking-wider uppercase text-slate-300">OFFLINE</span>
-          <select id="linkMode" class="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 mono text-[11px] text-slate-200 outline-none" title="Select BLE or nRF24L01 transport">
+          <select id="linkMode" class="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 mono text-[11px] text-slate-200 outline-none" title="Select BLE or USB serial link to the ESP32">
             <option value="ble">BLE</option>
-            <option value="nrf-serial" selected>nRF Serial</option>
+            <option value="nrf-serial" selected>USB Serial</option>
             <option value="nrf-http">nRF HTTP</option>
           </select>
-          <button id="connectBtn" class="px-3 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold uppercase tracking-wider transition">Connect nRF</button>
+          <button id="connectBtn" class="px-3 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold uppercase tracking-wider transition">Connect USB</button>
         </div>
       </div>
     </header>
@@ -309,7 +309,7 @@
       } else {
         bleDot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500 inline-block shadow-[0_0_8px_rgba(244,63,94,0.6)]';
         bleStatusText.textContent = 'OFFLINE';
-        connectBtn.textContent = linkModeEl.value === 'ble' ? 'CONNECT BT' : 'CONNECT nRF';
+        connectBtn.textContent = linkModeEl.value === 'ble' ? 'CONNECT BT' : (linkModeEl.value === 'nrf-serial' ? 'CONNECT USB' : 'CONNECT nRF');
         connectBtn.className = 'ml-2 px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs uppercase tracking-wider transition';
         lastStmConfirmMs = 0;
         awaitingStmPing = false;
@@ -432,10 +432,13 @@
           connectBtn.disabled = true;
           serialPort = await navigator.serial.requestPort();
           await serialPort.open({ baudRate: 115200 });
+          // Opening the port can pulse DTR/RTS and reset auto-reset ESP32 boards: release them.
+          try { await serialPort.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (e) {}
           serialWriter = serialPort.writable.getWriter();
           setOnline(true, 'nRF SERIAL');
           logToTerminal("[nRF] USB Serial open (115200 baud). Sending PING to confirm STM32...", "text-emerald-400 font-bold");
           readSerialLoop();
+          await new Promise(r => setTimeout(r, 1500));   // let the ESP32 finish booting if it reset on open
           await pingStm32();
         } catch (err) {
           await disconnectTransport();
@@ -460,6 +463,8 @@
     });
 
     const textEncoder = new TextEncoder();
+    // USB serial keepalive: lets the ESP32 LED stay solid while this page is connected
+    setInterval(() => { if (serialWriter) sendDataToESP32('PING:1', true); }, 2000);
     async function sendDataToESP32(data, quiet = false) {
       const cleanData = data.trim();
       txPreview.textContent = cleanData;
@@ -837,7 +842,7 @@
     const NODE_URL = new URLSearchParams(location.search).get('node') ||
       (location.protocol.startsWith('http') ? location.origin : 'http://127.0.0.1:8765');
     const STREAM_MIN_MS = 50;
-    const JOINT_LIMITS = { RAIL: [0, 83.5], BASE: [0, 180], ARM1: [15, 155], ARM2: [45, 90], G_ROT: [0, 180], G_JAW: [0, 180] };
+    const JOINT_LIMITS = { RAIL: [0, 83.5], BASE: [0, 180], ARM1: [15, 155], ARM2: [45, 110], G_ROT: [0, 180], G_JAW: [0, 180] };
     const clampJoint = (k, v) => Math.min(JOINT_LIMITS[k][1], Math.max(JOINT_LIMITS[k][0], v));
     for (const k in JOINT_LIMITS) byId('lim-' + k).textContent = `${JOINT_LIMITS[k][0]}\u2013${JOINT_LIMITS[k][1]}`;
     const MOVE_DEADBAND = { RAIL: 0.05, def: 0.2 };

@@ -6,18 +6,32 @@
  *            G_JAW: 180 deg = OPEN, 0 deg = CLOSE
  *   Rail   : L298N + DC motor + quadrature encoder, closed-loop PID
  *   Link   : BLE UART (WILLY_WONKA) + USB Serial (115200 baud)
+ *
+ *   FIX: the rail setpoint is now slewed toward the target at
+ *        RAIL_MAX_SPEED_MM_S, so the follow-error check measures tracking
+ *        error instead of the commanded distance (no more instant RAIL_RUNAWAY).
  */
 
 #include <Arduino.h>
 #include <NimBLEDevice.h>
 #include "driver/gpio.h"
+#include "esp_system.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
 namespace Config {
 
-constexpr int LED_PIN = 27;
+constexpr int LED_PIN = 12;
+
+// Link selection. Both links are always listening for commands:
+//   - USB serial (115200, newline-terminated) always works
+//   - BLE works only if ENABLE_BLE is true. Set it to false to switch the radio off
+//     completely (useful if BLE current bursts are browning out the board on USB power).
+// Replies (OK/ERR lines) and the 5 Hz RAIL telemetry are printed to USB serial when USB_REPLIES
+// is true, so the dashboard in "USB Serial" mode sees the same lines it gets over BLE.
+constexpr bool ENABLE_BLE  = true;
+constexpr bool USB_REPLIES = true;
 
 constexpr char DEVICE_NAME[]  = "WILLY_WONKA";
 constexpr char SERVICE_UUID[] = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
@@ -31,6 +45,7 @@ constexpr int SERVO_PIN_ARM1  = 22;
 constexpr int SERVO_PIN_ARM2  = 23;
 constexpr int SERVO_PIN_G_ROT = 14;
 constexpr int SERVO_PIN_G_JAW = 13;
+constexpr bool SERVO_BASE_INVERT = true;
 
 constexpr uint32_t SERVO_PWM_HZ    = 50;
 constexpr uint8_t  SERVO_PWM_BITS  = 14;
@@ -48,17 +63,21 @@ constexpr int MOTOR_IN1 = 26;
 constexpr int MOTOR_IN2 = 27;
 constexpr uint32_t MOTOR_PWM_HZ = 10000;
 constexpr uint8_t  MOTOR_PWM_BITS = 10;
-constexpr bool MOTOR_INVERT = false;
+constexpr bool MOTOR_INVERT = true;
 
 // Quadrature encoder (x4 ISR)
-constexpr int ENC_A = 32;
-constexpr int ENC_B = 35;
+constexpr int ENC_A = 35;
+constexpr int ENC_B = 32;
 constexpr bool ENC_INVERT = true;
 
 // Rail geometry & PID
 constexpr float COUNTS_PER_MM  = 18.75f;
 constexpr float RAIL_LENGTH_MM = 835.0f;   // matches ik.py RAIL_D (83.5 cm)
 constexpr uint32_t RAIL_PERIOD_MS = 10;    // 100 Hz control loop
+
+constexpr float    RAIL_MAX_SPEED_MM_S = 100.0f;  // setpoint ramp (same as the working version)
+constexpr int      RAIL_MIN_DUTY       = 200;     // breakaway power (0..1000): small errors still get enough to move; lower if it buzzes at the target
+constexpr uint32_t JOG_TIMEOUT_MS      = 300;     // dashboard re-sends RAIL_JOG every 100 ms; stop if it goes quiet
 
 constexpr int      HOME_DUTY         = 1000;
 constexpr int32_t  HOME_STALL_COUNTS = 5;
@@ -208,6 +227,9 @@ void servosInit() {
 
 void servoSetTarget(size_t i, float angle) {
     if ((i == IDX_GROT || i == IDX_GJAW) && gripper.active) return;
+    if (i == 0 && Config::SERVO_BASE_INVERT) {
+        angle = 180.0f - angle;
+    }
     angle = clampf(angle, 0.0f, Config::SERVO_RANGE_DEG);
     servoTgt[i]   = angle;
     servoCur[i]   = angle;
@@ -298,11 +320,11 @@ void motorBrake() {
 }
 
 struct RailCtl {
-    float kp = 20.0f, ki = 5.0f, kd = 0.5f;
+    float kp = 20.0f, ki = 10.0f, kd = 0.5f;
     float tolerance_mm   = 0.5f;
     int   max_duty       = 800;
     int   stall_duty     = 400;
-    uint32_t stall_timeout_ms = 700;
+    uint32_t stall_timeout_ms = 1500;
 
     float target_mm   = 0.0f;
     float setpoint_mm = 0.0f;
@@ -311,6 +333,7 @@ struct RailCtl {
 
     bool     enabled = false;
     bool     fault   = false;
+    int      fault_code = 0;   // 1=RUNAWAY 2=WRONG_DIR 3=STALL 4=HOME_TIMEOUT
     uint32_t last_ms = 0;
     uint32_t stall_start_ms = 0;
     float    stall_pos = 0.0f;
@@ -324,12 +347,17 @@ struct RailCtl {
     uint32_t test_start_ms = 0;
     int32_t  test_ref_counts = 0;
 
+    bool     jogging = false;
+    int      jog_duty = 0;
+    uint32_t jog_last_ms = 0;
+
     int      dir_sign = 0;
     float    dir_ref_pos = 0.0f;
     uint32_t dbg_ms = 0;
 } rail;
 
 void railStop() {
+    rail.jogging  = false;
     rail.testing  = false;
     rail.homing   = false;
     rail.enabled  = false;
@@ -340,14 +368,18 @@ void railStop() {
 }
 
 void railSetTarget(float mm) {
-    if (rail.testing || rail.homing) motorCoast();
-    rail.dir_sign    = 0;
-    rail.testing     = false;
-    rail.homing      = false;
-    rail.target_mm   = clampf(mm, 0.0f, Config::RAIL_LENGTH_MM);
-    rail.setpoint_mm = rail.target_mm;
-    rail.enabled     = true;
-    rail.fault       = false;
+    if (rail.testing || rail.jogging || rail.homing) motorCoast();   // end open-loop motion cleanly
+    rail.dir_sign  = 0;
+    rail.testing   = false;
+    rail.jogging   = false;
+    rail.homing    = false;
+    // starting from rest (or after a fault): begin the ramp at the real position, not a stale setpoint
+    if (!rail.enabled || rail.fault) rail.setpoint_mm = railPosMm();
+    rail.target_mm = clampf(mm, 0.0f, Config::RAIL_LENGTH_MM);
+    rail.enabled   = true;
+    rail.fault     = false;
+    rail.integral  = 0.0f;
+    rail.prev_err  = 0.0f;
     rail.stall_start_ms = 0;
 }
 
@@ -386,7 +418,7 @@ void railHomeUpdate(uint32_t now) {
     if (now - rail.home_start_ms > Config::HOME_TIMEOUT_MS) {
         rail.homing = false;
         motorCoast();
-        rail.fault = true;
+        rail.fault = true; rail.fault_code = 4;
         sendBLEMessage("ERR HOME_TIMEOUT\n");
     }
 }
@@ -420,29 +452,59 @@ void railTestUpdate(uint32_t now) {
     sendBLEMessage(String(msg));
 }
 
+// Open-loop jog: call repeatedly while a button is held; stops by itself if the calls stop.
+void railJog(int duty) {
+    if (duty == 0) { railStop(); return; }
+    rail.enabled  = false;
+    rail.testing  = false;
+    rail.homing   = false;
+    rail.fault    = false;
+    rail.integral = 0.0f;
+    rail.jogging  = true;
+    rail.jog_duty = duty;
+    rail.jog_last_ms = millis();
+    motorDrive(duty);
+}
+
 void railUpdate() {
     uint32_t now = millis();
     if (now - rail.last_ms < Config::RAIL_PERIOD_MS) return;
     float dt = (float)(now - rail.last_ms) / 1000.0f;
     rail.last_ms = now;
 
+    if (rail.jogging) {
+        if (Config::DEBUG_RAIL && now - rail.dbg_ms >= 200) {
+            rail.dbg_ms = now;
+            Serial.printf("[RAIL] jog counts=%ld pos=%.1fmm\n", (long)railCounts(), railPosMm());
+        }
+        // signed compare: the BLE task can update jog_last_ms after 'now' was read
+        if ((int32_t)(now - rail.jog_last_ms) > (int32_t)Config::JOG_TIMEOUT_MS) { railStop(); return; }   // deadman
+        motorDrive(rail.jog_duty);   // keep re-asserting the drive every tick
+        return;
+    }
     if (rail.homing) { railHomeUpdate(now); return; }
     if (rail.testing) { railTestUpdate(now); return; }
     if (!rail.enabled || rail.fault) return;
 
     float pos = railPosMm();
-    rail.setpoint_mm = rail.target_mm;
 
+    // Slew the setpoint toward the target (trapezoid-free ramp)
+    float stepMax = Config::RAIL_MAX_SPEED_MM_S * dt;
+    rail.setpoint_mm += clampf(rail.target_mm - rail.setpoint_mm, -stepMax, stepMax);
+
+    // Follow-error check now measures tracking error, not commanded distance
     if (fabsf(rail.setpoint_mm - pos) > Config::MAX_FOLLOW_ERR_MM ||
         pos < -Config::LIMIT_MARGIN_MM ||
         pos > Config::RAIL_LENGTH_MM + Config::LIMIT_MARGIN_MM) {
-        rail.fault = true;
+        rail.fault = true; rail.fault_code = 1;
         motorCoast();
+        Serial.printf("[RAIL] RUNAWAY pos=%.1f sp=%.1f tgt=%.1f counts=%ld\n", pos, rail.setpoint_mm, rail.target_mm, (long)railCounts());
         sendBLEMessage("ERR RAIL_RUNAWAY\n");
         return;
     }
 
-    if (fabsf(rail.target_mm - pos) <= rail.tolerance_mm) {
+    if (fabsf(rail.target_mm - pos) <= rail.tolerance_mm &&
+        fabsf(rail.target_mm - rail.setpoint_mm) < 0.001f) {
         rail.integral = 0.0f;
         rail.stall_start_ms = 0;
         motorBrake();
@@ -462,6 +524,11 @@ void railUpdate() {
     float out = rail.kp * err + rail.ki * rail.integral + rail.kd * deriv;
     out = clampf(out, -(float)rail.max_duty, (float)rail.max_duty);
 
+    // Static-friction compensation: small errors (e.g. streamed 1 mm steps) would
+    // otherwise give a duty too low to turn the motor at all.
+    if (Config::RAIL_MIN_DUTY > 0 && fabsf(out) > 0.0f && fabsf(out) < (float)Config::RAIL_MIN_DUTY)
+        out = (out >= 0.0f) ? (float)Config::RAIL_MIN_DUTY : -(float)Config::RAIL_MIN_DUTY;
+
     if (fabsf(out) >= (float)Config::DIR_CHECK_DUTY) {
         int sgn = (out > 0.0f) ? 1 : -1;
         if (rail.dir_sign != sgn) {
@@ -472,7 +539,7 @@ void railUpdate() {
             if (moved > Config::DIR_WRONG_MM) {
                 rail.dir_ref_pos = pos;
             } else if (moved < -Config::DIR_WRONG_MM) {
-                rail.fault = true;
+                rail.fault = true; rail.fault_code = 2;
                 motorCoast();
                 sendBLEMessage("ERR RAIL_WRONG_DIR\n");
                 return;
@@ -484,8 +551,8 @@ void railUpdate() {
 
     if (Config::DEBUG_RAIL && now - rail.dbg_ms >= 200) {
         rail.dbg_ms = now;
-        Serial.printf("[RAIL] pos=%.1f tgt=%.1f out=%d counts=%ld\n",
-                      pos, rail.target_mm, (int)out, (long)railCounts());
+        Serial.printf("[RAIL] pos=%.1f sp=%.1f tgt=%.1f out=%d counts=%ld\n",
+                      pos, rail.setpoint_mm, rail.target_mm, (int)out, (long)railCounts());
     }
 
     if (fabsf(out) >= (float)rail.stall_duty) {
@@ -496,8 +563,9 @@ void railUpdate() {
             rail.stall_start_ms = now;
             rail.stall_pos = pos;
         } else if (now - rail.stall_start_ms > rail.stall_timeout_ms) {
-            rail.fault = true;
+            rail.fault = true; rail.fault_code = 3;
             motorCoast();
+            Serial.printf("[RAIL] STALL pos=%.1f sp=%.1f tgt=%.1f out=%d counts=%ld\n", pos, rail.setpoint_mm, rail.target_mm, (int)out, (long)railCounts());
             sendBLEMessage("ERR RAIL_STALL\n");
             return;
         }
@@ -515,6 +583,7 @@ NimBLECharacteristic* txCharacteristic = nullptr;
 volatile bool bleConnected = false;
 
 void sendBLEMessage(const String& message) {
+    if (Config::USB_REPLIES) Serial.print(message);   // same reply to the USB serial link
     if (!bleConnected || txCharacteristic == nullptr) return;
     txCharacteristic->setValue(message.c_str());
     txCharacteristic->notify();
@@ -538,6 +607,10 @@ void handleToken(const String& rawTok) {
         sendBLEMessage("OK STOP\n");
         return;
     }
+    if (name == "PING") {                 // PING:1 = silent keepalive from the dashboard
+        if (arg != "1") sendBLEMessage("PONG ESP32\n");
+        return;
+    }
     if (name == "DIRECT") {
         directStreamMode = (arg == "1" || arg == "TRUE" || arg == "ON" || value > 0.5f);
         sendBLEMessage(directStreamMode ? "OK DIRECT_ON\n" : "OK DIRECT_OFF\n");
@@ -556,11 +629,16 @@ void handleToken(const String& rawTok) {
     }
     if (name == "RAIL") {
         if (rail.testing) { sendBLEMessage("ERR BUSY_TEST\n"); return; }
-        railSetTarget(value * 10.0f);
+        railSetTarget(value * 10.0f);   // RAIL:<cm>
         return;
     }
     if (name == "RAIL_SPD") {
         rail.max_duty = (int)clampf(value * DUTY_MAX / 255.0f, 1.0f, DUTY_MAX);
+        return;
+    }
+    if (name == "RAIL_JOG") {
+        Serial.printf("[JOG] cmd=%s\n", arg.c_str());            // RAIL_JOG:<-255..255>, open-loop, hold to move
+        railJog((int)clampf(value * DUTY_MAX / 255.0f, -DUTY_MAX, DUTY_MAX));
         return;
     }
     if (name == "RAIL_ZERO") {
@@ -643,11 +721,16 @@ class CommandCallbacks : public NimBLECharacteristicCallbacks {
     }
 };
 
+// USB link counts as connected while bytes keep arriving (the dashboard sends a keepalive every 2 s)
+uint32_t usbLastRx = 0;
+bool usbLinked() { return usbLastRx != 0 && (millis() - usbLastRx) < 5000; }
+
 void pollUSBSerial() {
     static char usbBuf[Config::MAX_COMMAND_LENGTH];
     static size_t usbLen = 0;
     while (Serial.available() > 0) {
         char c = (char)Serial.read();
+        usbLastRx = millis();
         if (c == '\n') {
             usbBuf[usbLen] = '\0';
             String line(usbBuf);
@@ -689,6 +772,7 @@ uint32_t      lastTelemetry = 0;
 
 void setup() {
     Serial.begin(115200);
+    Serial.printf("Reset reason: %d\n", (int)esp_reset_reason());   // 1=power-on 3=software 4=panic 5-7=watchdog 9=brownout
     pinMode(Config::LED_PIN, OUTPUT);
     digitalWrite(Config::LED_PIN, LOW);
 
@@ -700,19 +784,24 @@ void setup() {
                       Config::MOTOR_LEDC_CH);
     motorCoast();
 
+    // GPIO 34-39 are input-only with no internal pull-ups. If your encoder has
+    // open-collector outputs, add external 10k pull-ups to 3.3V on A and B.
+    // Same as the working version. NOTE: GPIO 35 has no internal pull-up (input-only pin),
+    // so ENC_A needs an external 10k to 3.3V unless the encoder outputs are push-pull.
     pinMode(Config::ENC_A, INPUT_PULLUP);
-    pinMode(Config::ENC_B, INPUT);
+    pinMode(Config::ENC_B, INPUT_PULLUP);
     encPrev = (uint8_t)((digitalRead(Config::ENC_A) << 1) | digitalRead(Config::ENC_B));
     attachInterrupt(digitalPinToInterrupt(Config::ENC_A), encISR, CHANGE);
     attachInterrupt(digitalPinToInterrupt(Config::ENC_B), encISR, CHANGE);
 
     rail.last_ms = millis();
-    initializeBLE();
+    if (Config::ENABLE_BLE) initializeBLE();
+    else Serial.println("[BLE] disabled (Config::ENABLE_BLE = false), USB serial only");
     Serial.println("WILLY WONKA ESP32 READY (DIRECT STREAMING MODE)");
 }
 
 void loop() {
-    if (bleConnected) {
+    if (bleConnected || usbLinked()) {
         digitalWrite(Config::LED_PIN, HIGH);
     } else if (millis() - lastBlink >= 500) {
         lastBlink = millis();
@@ -724,11 +813,11 @@ void loop() {
     gripperUpdate();
     railUpdate();
 
-    if (bleConnected && millis() - lastTelemetry >= 200) {
+    if ((bleConnected || Config::USB_REPLIES) && millis() - lastTelemetry >= 200) {
         lastTelemetry = millis();
         char msg[96];
         snprintf(msg, sizeof msg, "RAIL pos_cm=%.1f target_cm=%.1f fault=%d\n",
-                 railPosMm() / 10.0f, rail.target_mm / 10.0f, rail.fault ? 1 : 0);
+                 railPosMm() / 10.0f, rail.target_mm / 10.0f, rail.fault ? rail.fault_code : 0);
         sendBLEMessage(String(msg));
     }
 

@@ -64,7 +64,7 @@ def to_gui(j):
 
 # DH table (see report): rows are (theta, d, a, alpha); L2..L6 are the link lengths in mm.
 # Used only to give the dashboard the joint positions to draw; the tip itself still comes from fwd.fk.
-L2, L3, L4, L5, L6 = 150.0, 148.0, 160.0, 35.45, 148.23
+L2, L3, L4, L5, L6 = 142.0, 148.0, 160.0, 35.45, 148.23
 
 
 def _dh(th, d, a, al):
@@ -161,6 +161,12 @@ class Motion:
         self.speed = 0.0
         self.seq = 0               # +1 per accepted target (lets clients tell a new move from a stale frame)
         self.last_tick = None      # (monotonic time, tip) of the previous tick, for the speed estimate
+        # ---- vision integration (vision_master.py) ----
+        self.mode = "manual"       # "manual" | "sort"; vision_master only auto-sorts while this is "sort"
+        self.vision_state = "IDLE - Align 6 planes in Manual, then click Pick & Sort"
+        self.vision_sees = "Waiting for vision_master.py..."
+        self.planes = {}           # sorting planes reported by vision_master (drawn in the dashboard top view)
+        self.latest_frame_jpg = b""
 
     def command(self, msg):
         """msg: {"x":..., "y":..., "z":..., "psi":...} world frame (mm, deg). Validates, then queues the move."""
@@ -253,6 +259,10 @@ class Motion:
             self.job = {"plan": plan, "t0": time.monotonic()}
             self.status = "pick & place"
             self.seq += 1
+            if "vision_state" in msg:
+                self.vision_state = str(msg["vision_state"])
+            if "vision_sees" in msg:
+                self.vision_sees = str(msg["vision_sees"])
         return {"ok": True, "duration": round(plan.T, 2), "segments": [[n, round(t, 2)] for n, t in plan.summary()]}
 
     def _tick_plan(self, job, now):
@@ -271,6 +281,9 @@ class Motion:
         self.last_tick = (now, self.tip.copy())
         if t >= plan.T:
             self.job, self.status, self.speed = None, "idle", 0.0
+            self.vision_state = "IDLE - Ready for next item"
+        else:
+            self.vision_state = f"EXECUTING - {seg.name}"
 
     def tick(self, now=None):
         with self.lock:
@@ -301,11 +314,13 @@ class Motion:
     def estop(self):
         with self.lock:
             self.job, self.halted, self.speed, self.status = None, True, 0.0, "E-STOP"
+            self.vision_state = "E-STOP - Motion Halted"
 
     def resume(self):
         with self.lock:
             if self.halted:
                 self.halted, self.status = False, "idle"
+                self.vision_state = "IDLE - Resumed"
 
     def snapshot(self):
         gui = to_gui(self.joints)
@@ -316,6 +331,10 @@ class Motion:
             "halted": self.halted,
             "moving": self.job is not None and not self.halted,   # true for the whole of a move or pick & place
             "seq": self.seq,
+            "mode": self.mode,
+            "vision_state": self.vision_state,
+            "vision_sees": self.vision_sees,
+            "planes": self.planes,
             "speed": round(self.speed, 2),
             "joints": {k: round(v, 3) for k, v in self.joints.items()},
             "gui": gui,
@@ -408,6 +427,19 @@ class GuiHandler(BaseHTTPRequestHandler):
                 pass
             finally:
                 hub.remove(q)
+        elif self.path.startswith("/state"):                     # one-shot snapshot (vision_master polls this)
+            with motion.lock:
+                body = json.dumps(motion.snapshot()).encode()
+            self._head(200, "application/json", [("Content-Length", str(len(body)))])
+            self.wfile.write(body)
+        elif self.path.startswith("/frame.jpg"):                 # latest annotated camera frame for the dashboard
+            with motion.lock:
+                jpg = motion.latest_frame_jpg
+            if not jpg:
+                self._head(204)
+                return
+            self._head(200, "image/jpeg", [("Content-Length", str(len(jpg))), ("Cache-Control", "no-store")])
+            self.wfile.write(jpg)
         elif self.path.startswith("/workspace"):
             body = json.dumps(WS).encode()
             self._head(200, "application/json", [("Content-Length", str(len(body)))])
@@ -420,15 +452,39 @@ class GuiHandler(BaseHTTPRequestHandler):
             self._head(404)
 
     def do_POST(self):
+        n = int(self.headers.get("Content-Length", 0) or 0)
+        raw = self.rfile.read(n) if n > 0 else b""
         if self.path == "/estop":
             motion.estop()
             print("E-STOP from GUI: motion halted")
         elif self.path == "/resume":
             motion.resume()
+        elif self.path == "/mode":
+            try:
+                data = json.loads(raw or b"{}")
+            except json.JSONDecodeError:
+                data = {}
+            with motion.lock:
+                motion.mode = str(data.get("mode", "manual"))
+                motion.vision_state = f"MODE: {motion.mode.upper()} - Active"
+        elif self.path == "/frame":
+            with motion.lock:
+                motion.latest_frame_jpg = raw
+        elif self.path == "/vision_status":
+            try:
+                data = json.loads(raw or b"{}")
+            except json.JSONDecodeError:
+                data = {}
+            with motion.lock:
+                if "vision_state" in data and motion.job is None:    # don't overwrite "EXECUTING ..." mid-move
+                    motion.vision_state = str(data["vision_state"])
+                if "vision_sees" in data:
+                    motion.vision_sees = str(data["vision_sees"])
+                if "planes" in data and isinstance(data["planes"], dict):
+                    motion.planes = data["planes"]
         elif self.path == "/joint":
             try:
-                n = int(self.headers.get("Content-Length", 0))
-                reply = motion.set_joint(json.loads(self.rfile.read(n) or b"{}"))
+                reply = motion.set_joint(json.loads(raw or b"{}"))
             except (ValueError, json.JSONDecodeError):
                 reply = {"ok": False, "error": "bad JSON"}
             body = json.dumps(reply).encode()
@@ -460,6 +516,10 @@ def handle_client(conn, addr):
                     reply = motion.command_pick_place(msg) if "pick" in msg else motion.command(msg)
                 except json.JSONDecodeError:
                     reply = {"ok": False, "error": "bad JSON"}
+                except Exception as e:                    # report instead of dropping the connection
+                    import traceback
+                    traceback.print_exc()
+                    reply = {"ok": False, "error": f"{type(e).__name__}: {e}"}
                 if not reply["ok"]:
                     print("  rejected:", reply["error"])
                 conn.sendall((json.dumps(reply) + "\n").encode())
@@ -478,12 +538,12 @@ def main():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as srv:
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         srv.bind((HOST, PORT))
-        srv.listen(1)
+        srv.listen(4)
         print(f"Waiting for target positions on {HOST}:{PORT} ...")
         try:
             while True:
                 conn, addr = srv.accept()
-                handle_client(conn, addr)
+                threading.Thread(target=handle_client, args=(conn, addr), daemon=True).start()
         except KeyboardInterrupt:
             print("\nstopped")
 
