@@ -69,6 +69,37 @@ def dry_run_plans(jobs: list[dict]) -> None:
         state = end_st
 
 
+# ---------------------------------------------------------------- pre-flight (limits check)
+def preflight(jobs: list[dict], start: dict) -> list[dict]:
+    """Plan every job locally (chained from `start`) with the same Path_plan / ik limits the node uses.
+    Returns only the jobs that plan, and prints the reason for every job that does not, so nothing that is
+    outside the th2/th3/th4/th6, R_MIN, reach or rail keep-out limits is ever sent to the arm."""
+    from Path_plan import PlanError, plan_pick_place
+
+    state, ok_jobs = dict(start), []
+    for job in jobs:
+        try:
+            plan = plan_pick_place(state, job["pick"], job["place"])
+        except PlanError as exc:
+            print(f"  SKIP {job['label']}: {exc}")
+            continue
+        end_st, _ = plan.at(plan.T)
+        state = end_st                  # the next job starts where this one ends
+        ok_jobs.append(job)
+    print(f"  pre-flight: {len(ok_jobs)}/{len(jobs)} jobs are within limits")
+    return ok_jobs
+
+
+def start_from_snapshot(snap: dict | None) -> dict:
+    """Arm pose reported by the node (joints + jaw); falls back to DEFAULT_START."""
+    if not snap or "joints" not in snap:
+        return dict(DEFAULT_START)
+    j = snap["joints"]
+    st = {k: float(j[k]) for k in ("d1", "th2", "th3", "th4", "th6")}
+    st["jaw"] = (snap.get("gui") or {}).get("G_JAW")
+    return st
+
+
 # ---------------------------------------------------------------- listening to the node
 class NodeListener(threading.Thread):
     """Background reader of the node's Server-Sent Events stream; keeps the latest snapshot."""
@@ -177,6 +208,11 @@ def run_live(host: str, port: int, events_url: str, jobs: list[dict], pause: flo
         print(f"Connected to {host}:{port}")
         if listener.wait_for(lambda s: True, timeout=5.0) is None:
             print(f"  warning: no event stream at {events_url}; falling back to the reply durations")
+        jobs = preflight(jobs, start_from_snapshot(listener.latest))
+        if not jobs:
+            print("Nothing to run: every job is outside the arm's limits.")
+            listener.stop()
+            return
 
         for idx, job in enumerate(jobs, start=1):
             payload = {"pick": job["pick"], "place": job["place"]}
