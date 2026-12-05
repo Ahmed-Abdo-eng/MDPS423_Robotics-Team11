@@ -26,11 +26,12 @@ import math
 import numpy as np
 
 from fwd import L3, L4, L5, L2, L6
-from ik import planar, LIM_TH2, LIM_TH6, RAIL_D, R_MIN
+from ik import planar, LIM_TH6, LIM_TH2, LIM_TH3, LIM_TH4, SUM_LIM, RAIL_D, R_MIN
 from safety import intrudes
 
 # ---- tunables (mm, deg, s) ----
-Z_SAFE = 100.0          # tip height held while crossing over the rail zone (also the default place height)
+Z_SAFE = 140.0          # minimum tip height held while crossing over the rail zone
+TH4_RAIL_OVER = -20.0   # desired th4 (-20 deg -> ARM2 = 110 deg) when lifting/moving over the rail
 R_ALIGN_Y0 = 200.0      # arm radius used for points on the rail line (y = 0): the rail stops at x - this
 Y_ZERO_TOL = 1.0        # |y| below this counts as y = 0
 YAW_PLUS_Y, YAW_AXIS, YAW_MINUS_Y = 0.0, 90.0, 180.0   # th2 for y > 0, y = 0, y < 0 (as fwd.py / ik.py)
@@ -54,6 +55,22 @@ class PlanError(Exception):
 def tip_rz(th3, th4):
     t3, t4 = math.radians(th3), math.radians(th4)
     return L3 * math.cos(t3) + L4 * math.cos(t4) + L5, L2 + L3 * math.sin(t3) - L4 * math.sin(t4) - L6
+
+
+def rail_over_z(r, z_min=Z_SAFE, th4_target=TH4_RAIL_OVER):
+    """Return lift height z >= z_min that allows th4 near th4_target at radius r when valid."""
+    best_z = z_min
+    t4 = math.radians(th4_target)
+    for th3_deg in np.linspace(LIM_TH3[0], LIM_TH3[1], 281):
+        if not (SUM_LIM[0] <= th3_deg + th4_target <= SUM_LIM[1]):
+            continue
+        t3 = math.radians(th3_deg)
+        r_cand = L3 * math.cos(t3) + L4 * math.cos(t4) + L5
+        if abs(r_cand - r) <= 12.0:
+            z_cand = L2 + L3 * math.sin(t3) - L4 * math.sin(t4) - L6
+            if z_cand > best_z and planar(r, z_cand)[0]:
+                best_z = float(z_cand)
+    return best_z
 
 
 def blend(s):
@@ -110,13 +127,14 @@ def _finish(seg, q):
     return seg
 
 
-def seg_planar(name, goal, q, r1, z1):
+def seg_planar(name, goal, q, r1, z1, prefer_th4=None):
     """Tip from its current (r, z) to (r1, z1) in the arm plane: 5th-order blend in task space + planar IK."""
     r0, z0 = tip_rz(q["th3"], q["th4"])
     L = math.hypot(r1 - r0, z1 - z0)
     if L < 1e-6:
         return None
     T = max(T_MIN, PEAK * L / V_ARM)
+    start_th4 = q["th4"]
     prev, rows = (q["th3"], q["th4"]), []
     for t in _times(T):
         s = blend(t / T)
@@ -129,9 +147,25 @@ def seg_planar(name, goal, q, r1, z1):
                 f"{name}: tip at r = {r:.0f}, z = {z:.0f} is "
                 + ("out of reach" if why == "reach" else "outside the th3/th4 limits")
             )
-        prev = min(sols, key=lambda a: abs(a[0] - prev[0]) + abs(a[1] - prev[1]))   # stay on the same elbow
+        if prefer_th4 is not None:
+            tgt_th4 = start_th4 + (prefer_th4 - start_th4) * s
+            prev = min(sols, key=lambda a: abs(a[1] - tgt_th4) + 0.05 * abs(a[0] - prev[0]))
+        else:
+            prev = min(sols, key=lambda a: abs(a[0] - prev[0]) + abs(a[1] - prev[1]))
         rows.append([q["d1"], q["th2"], prev[0], prev[1], q["th6"], _jaw(q)])
-    return _finish(Segment(name, goal, T, rows), q)
+    try:
+        return _finish(Segment(name, goal, T, rows), q)
+    except PlanError:
+        if prefer_th4 is None:
+            raise
+        prev, fallback_rows = (q["th3"], q["th4"]), []
+        for t in _times(T):
+            s = blend(t / T)
+            r, z = r0 + (r1 - r0) * s, z0 + (z1 - z0) * s
+            sols, _ = planar(r, z)
+            prev = min(sols, key=lambda a: abs(a[0] - prev[0]) + abs(a[1] - prev[1]))
+            fallback_rows.append([q["d1"], q["th2"], prev[0], prev[1], q["th6"], _jaw(q)])
+        return _finish(Segment(name, goal, T, fallback_rows), q)
 
 
 def seg_rail_yaw(name, goal, q, d1_f, th2_f):
@@ -211,27 +245,28 @@ def plan_pick_place(start, pick, place):
     d1q, th2q, rq = aim(qx, qy, "place")
     zp, zq = float(pick["z"]), float(place.get("z", Z_SAFE))
     r0, z0 = tip_rz(q["th3"], q["th4"])
-    z_carry = max(z0, Z_SAFE)
+    z_over = rail_over_z(r0, max(z0, Z_SAFE), TH4_RAIL_OVER)
+    z_carry = max(z_over, zq if qx <= RAIL_D else z_over)
 
     segs = [
-        seg_planar("1 lift arm", "pick", q, r0, z_carry),
+        seg_planar("1 lift arm", "pick", q, r0, z_over, prefer_th4=TH4_RAIL_OVER),
     ]
     if px > RAIL_D:
-        segs.append(seg_planar("1b extend arm for rail end", "pick", q, rp, z_carry))
+        segs.append(seg_planar("1b extend arm for rail end", "pick", q, rp, z_over, prefer_th4=TH4_RAIL_OVER))
     segs += [
         seg_rail_yaw("2 rail + yaw to pick", "pick", q, d1p, th2p),
-        seg_planar("3 reach over object", "pick", q, rp, z_carry),
+        seg_planar("3 reach over object", "pick", q, rp, z_over),
         seg_jaw("4 open gripper", "pick", q, JAW_OPEN),
         seg_planar("5 descend to object", "pick", q, rp, zp),
         seg_jaw("6 close gripper", "pick", q, JAW_CLOSE),
-        seg_planar("7 carry to place radius", "place", q, rq, z_carry if qx > RAIL_D else zq),
+        seg_planar("7 carry to place radius", "place", q, rq, z_carry, prefer_th4=TH4_RAIL_OVER),
     ]
     if qx > RAIL_D:
-        segs.append(seg_planar("7b extend arm for rail end", "place", q, rq, z_carry))
+        segs.append(seg_planar("7b extend arm for rail end", "place", q, rq, z_carry, prefer_th4=TH4_RAIL_OVER))
     segs += [
         seg_rail_yaw("8 rail + yaw to place", "place", q, d1q, th2q),
     ]
-    if qx > RAIL_D and abs(zq - z_carry) > 1e-6:
+    if abs(zq - z_carry) > 1e-6:
         segs.append(seg_planar("8b adjust Z at place", "place", q, rq, zq))
     segs.append(seg_jaw("9 open gripper (drop)", "place", q, JAW_OPEN))
 

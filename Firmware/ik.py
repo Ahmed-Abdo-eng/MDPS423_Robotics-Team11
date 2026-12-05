@@ -4,11 +4,11 @@ from safety import intrudes
 
 RAIL_D = 835                     # rail length d (d1 range is 0..RAIL_D)
 
-# servo limits in degrees
+# servo limits in degrees (th4 = 90 - ARM2 servo angle, so ARM2 45..110 -> th4 +45..-20)
 LIM_TH2 = (0.0, 180.0)
-LIM_TH3 = (25.0, 135.0)             # measured from horizontal (min lowered from 30 so the tip reaches the ground out to R ~ 313)
-LIM_TH4 = (0.0, 75.0)             # measured from horizontal (+ = forearm pointing down); max raised from 65 to reach the ground at R = 100
-SUM_LIM = (10.0, 160.0)             # allowed th3 + th4 (internal elbow angle 20..170 deg); max raised from 145 to reach the ground at R = 100
+LIM_TH3 = (15.0, 155.0)             # measured from horizontal
+LIM_TH4 = (-20.0, 45.0)             # measured from horizontal (+ = forearm pointing down; -20 -> ARM2 = 110)
+SUM_LIM = (-10.0, 180.0)            # allowed th3 + th4
 R_MIN = 87.6                        # carriage clearance: minimum horizontal reach of the tip (same unit as links)
 LIM_TH6 = (-180.0, 180.0)           # set to your wrist servo range
 
@@ -136,7 +136,6 @@ if __name__ == "__main__":
     round_trip((RAIL_D, 35.0, 70.0, 10.0, 25.0), "Case 2: past the rail end")
     round_trip((150.0, 180.0, 55.0, 30.0, 0.0), "Behind the rail")
 
-    # a target low over the rail: must be rejected, not solved through the rail zone
     for tgt in [(150.0, 0.0, 10.0, 0.0), (-10, 100, 0, 0), (100, 1000, 0, 0)]:
         try:
             print(tgt, "->", ik(*tgt))

@@ -44,7 +44,7 @@
 namespace Config {
 
 // Status LED (onboard, GPIO2)
-constexpr int LED_PIN = 4;
+constexpr int LED_PIN = 12;
 
 // BLE
 constexpr char DEVICE_NAME[] = "WILLY_WONKA";
@@ -56,8 +56,8 @@ constexpr size_t MAX_COMMAND_LENGTH = 80;
 // Servo pins (output-capable, not boot-strapping, not used elsewhere)
 constexpr int SERVO_PIN_BASE  = 32;
 constexpr int SERVO_PIN_ARM1  = 22;
-constexpr int SERVO_PIN_ARM2  = 26;
-constexpr int SERVO_PIN_G_ROT = 12;
+constexpr int SERVO_PIN_ARM2  = 23;
+constexpr int SERVO_PIN_G_ROT = 14;
 constexpr int SERVO_PIN_G_JAW = 13;
 
 // Servo PWM: 50 Hz, 14-bit -> 16384 ticks per 20 ms frame
@@ -82,8 +82,8 @@ constexpr uint8_t  MOTOR_PWM_BITS = 10;     // 0..1023
 constexpr bool MOTOR_INVERT = false;        // flip if rail moves the wrong way
 
 // Quadrature encoder
-constexpr int ENC_A = 32;
-constexpr int ENC_B = 33;
+constexpr int ENC_A = 35;
+constexpr int ENC_B = 32;
 constexpr bool ENC_INVERT = true;          // flip if position counts backwards
 
 // Rail geometry - REPLACE COUNTS_PER_MM after calibrating:
