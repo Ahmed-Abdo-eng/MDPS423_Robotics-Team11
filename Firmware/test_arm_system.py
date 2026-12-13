@@ -24,11 +24,10 @@ DEFAULT_PORT = 5005
 DEFAULT_EVENTS = "http://127.0.0.1:8765/events"
 
 DEFAULT_START = {
-    "d1": 120.0,
+    "d1": 0.0,
     "th2": 0.0,
-    "th3": 60.0,
-    "th4": 20.0,
-    "th6": 0.0,
+    "th3": 110.0,
+    "th4": -20.0,
     "jaw": None,
 }
 
@@ -91,12 +90,19 @@ def preflight(jobs: list[dict], start: dict) -> list[dict]:
 
 
 def start_from_snapshot(snap: dict | None) -> dict:
-    """Arm pose reported by the node (joints + jaw); falls back to DEFAULT_START."""
+
     if not snap or "joints" not in snap:
         return dict(DEFAULT_START)
+
     j = snap["joints"]
-    st = {k: float(j[k]) for k in ("d1", "th2", "th3", "th4", "th6")}
+
+    st = {
+        k: float(j[k])
+        for k in ("d1", "th2", "th3", "th4")
+    }
+
     st["jaw"] = (snap.get("gui") or {}).get("G_JAW")
+
     return st
 
 

@@ -1,92 +1,369 @@
-"""Tip workspace for the dashboard, from fwd.py (geometry), ik.py (limits) and safety.py (rail no-go zone).
+"""Tip workspace for the dashboard.
 
-side : outline of the tip's reachable (r, z) region in the arm's own plane (th3 / th4 limits).
-top  : X-Y cells the tip can reach for any d1, th2, th3, th4 inside the limits and outside the
-       rail no-go zone (projected over all heights), as runs [row, first_col, last_col].
+Sources of truth:
+    fwd.py:
+        Forward kinematics and robot geometry.
+
+    ik.py:
+        Mechanical joint limits, carriage clearance,
+        rail dimensions and collision checking.
+
+Side:
+    Reachable (r, z) region in the arm's radial plane.
+
+Top:
+    Reachable X-Y cells, excluding configurations rejected
+    by ik.arm_intrudes().
 """
+
 import numpy as np
 
-from fwd import L2, L3, L4, L5, L6
-from ik import LIM_TH2, LIM_TH3, LIM_TH4, SUM_LIM, R_MIN, RAIL_D
-from safety import intrudes, RAIL_RADIUS, RAIL_AXIS_Z
+from fwd import fk, pose
 
-CELL = 20.0                         # mm, top-view cell size
+from ik import (
+    RAIL_D,
+    R_MIN,
+    LIM_TH2,
+    LIM_TH3,
+    LIM_TH4,
+    arm_intrudes,
+)
+
+from safety import RAIL_RADIUS, RAIL_AXIS_Z
+
+
+CELL = 20.0
+
+
+# ---------------------------------------------------------
+# Forward kinematics
+# ---------------------------------------------------------
+
+def tip_position(d1, th2, th3, th4):
+    """Return the TCP position using fwd.py.
+
+    All angles are in degrees.
+    Position is returned in millimetres.
+    """
+
+    T = fk(
+        d1=d1,
+        th2=th2,
+        th3=th3,
+        th4=th4,
+        deg=True
+    )
+
+    p, _ = pose(T)
+
+    return np.asarray(p, dtype=float)
 
 
 def tip_rz(th3, th4):
-    t3, t4 = np.radians(th3), np.radians(th4)
-    return L3 * np.cos(t3) + L4 * np.cos(t4) + L5, L2 + L3 * np.sin(t3) - L4 * np.sin(t4) - L6
+    """Return radial distance and height.
+
+    th2 is set to zero to obtain the arm's radial-plane
+    position. Geometry comes exclusively from fwd.py.
+    """
+
+    p = tip_position(
+        d1=0.0,
+        th2=0.0,
+        th3=th3,
+        th4=th4
+    )
+
+    r = float(np.hypot(p[0], p[1]))
+    z = float(p[2])
+
+    return r, z
 
 
-def feasible(th3, th4):
-    """(th3, th4) allowed by the limits, the elbow-angle window and the carriage clearance."""
+# ---------------------------------------------------------
+# Feasibility
+# ---------------------------------------------------------
+
+def feasible(th2, th3, th4):
+    """Check the mechanical joint limits and carriage clearance."""
+
     r, _ = tip_rz(th3, th4)
-    return (th3 + th4 >= SUM_LIM[0]) & (th3 + th4 <= SUM_LIM[1]) & (r >= R_MIN)
+
+    return (
+        LIM_TH2[0] <= th2 <= LIM_TH2[1]
+        and LIM_TH3[0] <= th3 <= LIM_TH3[1]
+        and LIM_TH4[0] <= th4 <= LIM_TH4[1]
+        and r >= R_MIN
+    )
 
 
-def side_outline(n=600, dz=2.0):
-    """Closed outline of the tip's reachable (r, z) region. Each horizontal slice of the region is
-    one interval, so the outline is the left edge going up and the right edge coming back down."""
-    a3, a4 = np.meshgrid(np.linspace(*LIM_TH3, n), np.linspace(*LIM_TH4, n))
-    ok = feasible(a3, a4)
-    r, z = tip_rz(a3[ok], a4[ok])
-    k = np.floor((z - z.min()) / dz).astype(int)
-    lo = np.full(k.max() + 1, np.inf)
-    hi = np.full(k.max() + 1, -np.inf)
-    np.minimum.at(lo, k, r)
-    np.maximum.at(hi, k, r)
-    zc = z.min() + (np.arange(len(lo)) + 0.5) * dz
-    rows = np.isfinite(lo)
-    left = [[round(float(a), 1), round(float(b), 1)] for a, b in zip(lo[rows], zc[rows])]
-    right = [[round(float(a), 1), round(float(b), 1)] for a, b in zip(hi[rows][::-1], zc[rows][::-1])]
+# ---------------------------------------------------------
+# Side workspace
+# ---------------------------------------------------------
+
+def side_outline(n=300, dz=2.0):
+    """Calculate the reachable radial-plane outline."""
+
+    th3_values = np.linspace(*LIM_TH3, n)
+    th4_values = np.linspace(*LIM_TH4, n)
+
+    points = []
+
+    for th3 in th3_values:
+        for th4 in th4_values:
+
+            r, z = tip_rz(th3, th4)
+
+            if r >= R_MIN:
+                points.append((r, z))
+
+    if not points:
+        return []
+
+    points = np.asarray(points, dtype=float)
+
+    r = points[:, 0]
+    z = points[:, 1]
+
+    z_min = float(z.min())
+
+    bins = np.floor((z - z_min) / dz).astype(int)
+
+    count = int(bins.max()) + 1
+
+    lo = np.full(count, np.inf)
+    hi = np.full(count, -np.inf)
+
+    np.minimum.at(lo, bins, r)
+    np.maximum.at(hi, bins, r)
+
+    zc = z_min + (np.arange(count) + 0.5) * dz
+
+    valid = np.isfinite(lo)
+
+    left = [
+        [round(float(a), 1), round(float(b), 1)]
+        for a, b in zip(lo[valid], zc[valid])
+    ]
+
+    right = [
+        [round(float(a), 1), round(float(b), 1)]
+        for a, b in zip(
+            hi[valid][::-1],
+            zc[valid][::-1]
+        )
+    ]
+
     return left + right
 
 
-def top_cells(step_d1=10.0, step_th2=2.0, n_arm=24):
-    T3, T4 = np.meshgrid(np.linspace(*LIM_TH3, n_arm), np.linspace(*LIM_TH4, n_arm), indexing="ij")
-    r, _ = tip_rz(T3, T4)
-    feas = feasible(T3, T4)
-    r_max = r[feas].max()
-    th2 = np.arange(LIM_TH2[0], LIM_TH2[1] + 1e-9, step_th2)[:, None, None]
+# ---------------------------------------------------------
+# Top workspace
+# ---------------------------------------------------------
+
+def top_cells(
+    step_d1=10.0,
+    step_th2=2.0,
+    n_arm=24,
+    chunk_size=50000
+):
+    """Vectorized top workspace calculation."""
+
+    th2_values = np.arange(
+        LIM_TH2[0], LIM_TH2[1] + 1e-9, step_th2
+    )
+
+    th3_values = np.linspace(*LIM_TH3, n_arm)
+    th4_values = np.linspace(*LIM_TH4, n_arm)
+
+    d1_values = np.arange(
+        0.0, RAIL_D + 1e-9, step_d1
+    )
+
+    # Generate arm configurations.
+    t3, t4 = np.meshgrid(th3_values, th4_values)
+
+    arm_th3 = t3.ravel()
+    arm_th4 = t4.ravel()
+
+    # FK is evaluated once per arm configuration.
+    arm_r = np.empty(len(arm_th3))
+    
+    for i, (a, b) in enumerate(zip(arm_th3, arm_th4)):
+        arm_r[i], _ = tip_rz(a, b)
+
+    feasible = arm_r >= R_MIN
+
+    arm_th3 = arm_th3[feasible]
+    arm_th4 = arm_th4[feasible]
+    arm_r = arm_r[feasible]
+
+    if len(arm_r) == 0:
+        return {"cell": CELL, "x0": 0.0, "y0": 0.0, "runs": []}
+
+    # Generate every combination of d1, th2 and arm configuration.
+    D, T2, A = np.meshgrid(
+        d1_values,
+        th2_values,
+        np.arange(len(arm_r)),
+        indexing="ij"
+    )
+
+    D = D.ravel()
+    T2 = T2.ravel()
+    A = A.ravel()
+
+    r_max = float(arm_r.max())
+
+    x0 = 0.0
     y0 = -np.ceil(r_max / CELL) * CELL
+
     nx = int(np.ceil((RAIL_D + r_max) / CELL)) + 1
-    ny = int(np.ceil((r_max - y0) / CELL)) + 1
-    occ = np.zeros((ny, nx), bool)
-    for d1 in np.arange(0.0, RAIL_D + 1e-9, step_d1):
-        ok = ~intrudes(d1, th2, T3, T4, RAIL_D) & feas                # (th2, th3, th4)
-        x = d1 + r * np.sin(np.radians(th2))
-        y = r * np.cos(np.radians(th2))
-        ix = np.floor(x / CELL).astype(int)
+    ny = int(np.ceil((2.0 * r_max) / CELL)) + 1
+
+    occ = np.zeros((ny, nx), dtype=bool)
+
+    import time
+
+    collision_time = 0.0
+    coordinate_time = 0.0
+
+    # Process configurations in batches to control memory usage.
+    for start in range(0, len(D), chunk_size):
+
+        end = min(start + chunk_size, len(D))
+        sl = slice(start, end)
+
+        d = D[sl]
+        t2 = T2[sl]
+        a = A[sl]
+
+        th3 = arm_th3[a]
+        th4 = arm_th4[a]
+        r = arm_r[a]
+
+        # Vectorized collision checking.        
+        tc = time.perf_counter()
+
+        blocked = arm_intrudes(d, t2, th3, th4)
+
+        collision_time += time.perf_counter() - tc
+
+        valid = ~np.asarray(blocked, dtype=bool)
+
+        if not np.any(valid):
+            continue
+
+        # Vectorized coordinates.
+        rad = np.radians(t2)
+
+        x = d + r * np.cos(rad)
+        y = r * np.sin(rad)
+
+        tc = time.perf_counter()
+
+        ix = np.floor((x - x0) / CELL).astype(int)
         iy = np.floor((y - y0) / CELL).astype(int)
-        occ[iy[ok], ix[ok]] = True
+
+        valid &= (
+            (ix >= 0) & (ix < nx) &
+            (iy >= 0) & (iy < ny)
+        )
+
+        occ[iy[valid], ix[valid]] = True
+
+        coordinate_time += time.perf_counter() - tc
+
+    # Compress occupied cells.
     runs = []
+
     for iy in range(ny):
-        ix = 0
-        while ix < nx:
-            if occ[iy, ix]:
-                j = ix
-                while j + 1 < nx and occ[iy, j + 1]:
-                    j += 1
-                runs.append([iy, ix, j])
-                ix = j + 1
-            else:
-                ix += 1
-    return {"cell": CELL, "x0": 0.0, "y0": float(y0), "runs": runs}
 
+        edges = np.diff(
+            np.r_[False, occ[iy], False].astype(int)
+        )
 
-def compute():
+        starts = np.where(edges == 1)[0]
+        ends = np.where(edges == -1)[0] - 1
+
+        runs.extend([
+            [int(iy), int(a), int(b)]
+            for a, b in zip(starts, ends)
+        ])
+
+    print(f"[TOP] Collision checking: {collision_time:.2f}s")
+    print(f"[TOP] Coordinate processing: {coordinate_time:.2f}s")
+
     return {
-        "ready": True,
-        "rail": RAIL_D,
-        "keepout": {"radius": RAIL_RADIUS, "z": RAIL_AXIS_Z, "x0": 0.0, "x1": RAIL_D},
-        "side": side_outline(),
-        "top": top_cells(),
+        "cell": CELL,
+        "x0": float(x0),
+        "y0": float(y0),
+        "runs": runs
     }
 
 
+# ---------------------------------------------------------
+# Complete workspace
+# ---------------------------------------------------------
+
+def compute():
+    import time
+
+    t0 = time.perf_counter()
+
+    side = side_outline(n=200)
+
+    t1 = time.perf_counter()
+    print(f"[WORKSPACE] Side outline: {t1 - t0:.2f}s")
+
+    top = top_cells(
+        step_d1=15.0,
+        step_th2=3.0,
+        n_arm=18
+    )
+
+    t2 = time.perf_counter()
+    print(f"[WORKSPACE] Top workspace: {t2 - t1:.2f}s")
+
+    print(f"[WORKSPACE] Total: {t2 - t0:.2f}s")
+
+    return {
+        "ready": True,
+        "rail": RAIL_D,
+
+        "mechanical_limits": {
+            "th2": list(LIM_TH2),
+            "th3": list(LIM_TH3),
+            "th4": list(LIM_TH4)
+        },
+
+        "keepout": {
+            "radius": RAIL_RADIUS,
+            "z": RAIL_AXIS_Z,
+            "x0": 0.0,
+            "x1": RAIL_D
+        },
+
+        "side": side,
+        "top": top
+    }
+
+
+# ---------------------------------------------------------
+# Test
+# ---------------------------------------------------------
+
 if __name__ == "__main__":
+
     import json
     import time
+
     t0 = time.time()
+
     ws = compute()
-    print(f"{time.time() - t0:.2f} s, {len(ws['top']['runs'])} runs, {len(json.dumps(ws)) // 1024} KB")
+
+    elapsed = time.time() - t0
+
+    print(f"Workspace calculated in {elapsed:.2f} seconds")
+    print(f"Side outline points: {len(ws['side'])}")
+    print(f"Top workspace runs: {len(ws['top']['runs'])}")
+    print(f"JSON size: {len(json.dumps(ws)) // 1024} KB")
