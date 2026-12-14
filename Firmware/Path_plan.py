@@ -52,7 +52,7 @@ MAX_OPTIONS = 6
 TH4_RAIL_OVER = -20.0
 
 V_ARM = 80.0
-V_RAIL = 150.0
+V_RAIL = 100.0
 W_YAW = 60.0
 
 T_MIN = 0.5
@@ -754,6 +754,10 @@ def seg_planar(
 # Rail + yaw movement
 # ============================================================
 
+# ============================================================
+# Sequential rail then yaw movement
+# ============================================================
+
 def seg_rail_yaw(
     name,
     goal,
@@ -761,51 +765,90 @@ def seg_rail_yaw(
     d1_f,
     th2_f,
 ):
-    """Move rail and yaw together."""
+    """Move rail first, then rotate yaw."""
+
+    segments = []
 
     dd = d1_f - q["d1"]
     dq = th2_f - q["th2"]
 
-    if (
-        abs(dd) < 1e-6
-        and abs(dq) < 1e-6
-    ):
-        return None
+    # --------------------------------------------------------
+    # 1. Move rail while keeping yaw fixed
+    # --------------------------------------------------------
 
-    T = max(
-        T_MIN,
-        PEAK * abs(dd) / V_RAIL,
-        PEAK * abs(dq) / W_YAW,
-    )
+    if abs(dd) >= 1e-6:
 
-    yaw = quintic(
-        q["th2"],
-        th2_f,
-        T,
-        YAW_QDD0,
-        YAW_QDDF,
-    )
+        T_rail = max(
+            T_MIN,
+            PEAK * abs(dd) / V_RAIL,
+        )
 
-    rows = [
-        [
-            q["d1"] + dd * blend(t / T),
-            yaw(t),
-            q["th3"],
-            q["th4"],
+        rows = [
+            [
+                q["d1"] + dd * blend(t / T_rail),
+                q["th2"],
+                q["th3"],
+                q["th4"],
+            ]
+            for t in _times(T_rail)
         ]
-        for t in _times(T)
-    ]
 
-    return _finish(
-        Segment(
-            name,
-            goal,
-            T,
-            rows,
-            gripper_open=q["gripper_open"],
-        ),
-        q,
-    )
+        segments.append(
+            _finish(
+                Segment(
+                    f"{name} - rail",
+                    goal,
+                    T_rail,
+                    rows,
+                    gripper_open=q["gripper_open"],
+                ),
+                q,
+            )
+        )
+
+    # --------------------------------------------------------
+    # 2. Rotate yaw while keeping rail fixed
+    # --------------------------------------------------------
+
+    if abs(dq) >= 1e-6:
+
+        T_yaw = max(
+            T_MIN,
+            PEAK * abs(dq) / W_YAW,
+        )
+
+        yaw = quintic(
+            q["th2"],
+            th2_f,
+            T_yaw,
+            YAW_QDD0,
+            YAW_QDDF,
+        )
+
+        rows = [
+            [
+                q["d1"],
+                yaw(t),
+                q["th3"],
+                q["th4"],
+            ]
+            for t in _times(T_yaw)
+        ]
+
+        segments.append(
+            _finish(
+                Segment(
+                    f"{name} - base",
+                    goal,
+                    T_yaw,
+                    rows,
+                    gripper_open=q["gripper_open"],
+                ),
+                q,
+            )
+        )
+
+    return segments
 
 
 # ============================================================
@@ -1189,10 +1232,9 @@ def _build(
             )
         )
 
-    # 2. Rail + yaw to pick
-    segs.append(
+    segs.extend(
         seg_rail_yaw(
-            "2 rail + yaw to pick",
+            "2 move to pick",
             "pick",
             q,
             d1p,
@@ -1268,10 +1310,9 @@ def _build(
             )
         )
 
-    # 8. Rail + yaw to place
-    segs.append(
+    segs.extend(
         seg_rail_yaw(
-            "8 rail + yaw to place",
+            "8 move to place",
             "place",
             q,
             d1q,

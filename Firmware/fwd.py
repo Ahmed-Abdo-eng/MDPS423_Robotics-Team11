@@ -16,26 +16,41 @@ def dh(theta, d, a, alpha):
     ])
 
 
+def dh_rows(d1, th2, th3, th4, deg=True):
+    """
+    THE single definition of the arm. Returns the 7 DH rows (theta, d, a, alpha),
+    base to tool, in radians / length units. Everything else (fk, link_points,
+    the Jacobian) is built from this function, so edit the arm here only.
+
+    Row parameters may be scalars or numpy arrays (arrays broadcast in link_points).
+    Only theta and d may depend on the joint variables; a and alpha must stay
+    constant (jacobian.py checks this).
+    """
+    if deg:
+        th2, th3, th4 = np.radians(th2), np.radians(th3), np.radians(th4)
+
+    ths2 = np.pi / 2 - th2
+    ths3 = 125 * np.pi / 180 - th3
+    ths4 = th4 + 55 * np.pi / 180
+
+    return (
+        (np.pi / 2,                      0.0,  0.0, np.pi / 2),   # base
+        (0.0,                             d1,  0.0, np.pi / 2),   # rail
+        (ths2,                           -L2,  0.0, np.pi / 2),   # base yaw
+        (ths3 - 125 * np.pi / 180,       0.0,       L3, np.pi),       # arm 1
+        (ths4 + ths3 - np.pi,            0.0,         L4, 0.0),         # arm 2
+        (-ths4 + 55 * np.pi / 180,       0.0,   L5, np.pi / 2),   # wrist offset
+        (0.0,                             L6,      0.0, np.pi),       # tool
+    )
+
+
 def fk(d1, th2, th3, th4, deg=True):
     """Returns T06 in the world frame (x along rail, y out of page, z up)."""
-    if deg:
-        th2, th3, th4 = np.radians([th2, th3, th4])
-    ths2=np.pi/2-th2
-    ths3=125*np.pi/180 - th3
-    ths4=th4+55*np.pi/180
-
-    A_base = dh(np.pi / 2,          0,   0,  np.pi / 2)
-    A1     = dh(0,                 d1,   0,  np.pi / 2)
-    A2     = dh(ths2,              -L2,   0,  np.pi / 2)
-    A3     = dh(ths3-125*np.pi/180,  0,  L3,      np.pi)
-    A4     = dh(ths4 + ths3 - 180*np.pi/180,          0,  L4,          0)
-    A5     = dh(-ths4+55*np.pi/180,  0,  L5,  np.pi / 2)
-    A6     = dh(0,                  L6,   0,      np.pi)
-
     T = np.eye(4)
-    for A in (A_base, A1, A2, A3, A4, A5, A6):
-        T = T @ A
+    for row in dh_rows(d1, th2, th3, th4, deg):
+        T = T @ dh(*row)
     return T
+
 
 def logical_to_servo(th2, th3, th4):
     """
@@ -47,9 +62,11 @@ def logical_to_servo(th2, th3, th4):
         "ARM2": th4 + 55.0,
     }
 
+
 def pose(T):
     """Tip position and tool yaw psi (deg) from T06."""
     return T[:3, 3].copy(), np.degrees(np.arctan2(-T[0, 0], T[1, 0]))
+
 
 def link_points(d1, th2, th3, th4, deg=True):
     """
@@ -74,13 +91,6 @@ def link_points(d1, th2, th3, th4, deg=True):
 
     shape = d1.shape
 
-    if deg:
-        th2, th3, th4 = np.radians([th2, th3, th4])
-
-    ths2 = np.pi / 2 - th2
-    ths3 = 125 * np.pi / 180 - th3
-    ths4 = th4 + 55 * np.pi / 180
-
     def batch_dh(theta, d, a, alpha):
 
         # Make every parameter match the batch dimensions.
@@ -101,15 +111,7 @@ def link_points(d1, th2, th3, th4, deg=True):
             np.stack([B(0.0), B(0.0), B(0.0), B(1.0)], axis=-1)
         ], axis=-2)
 
-    transforms = (
-        batch_dh(np.pi / 2, 0, 0, np.pi / 2),
-        batch_dh(0, d1, 0, np.pi / 2),
-        batch_dh(ths2, -L2, 0, np.pi / 2),
-        batch_dh(ths3 - 125 * np.pi / 180, 0, L3, np.pi),
-        batch_dh(ths4 + ths3 - np.pi, 0, L4, 0),
-        batch_dh(-ths4 + 55 * np.pi / 180, 0, L5, np.pi / 2),
-        batch_dh(0, L6, 0, np.pi)
-    )
+    transforms = [batch_dh(*row) for row in dh_rows(d1, th2, th3, th4, deg)]
 
     T = np.broadcast_to(
         np.eye(4),
@@ -127,8 +129,9 @@ def link_points(d1, th2, th3, th4, deg=True):
 
     return np.stack(points, axis=-2)
 
+
 if __name__ == "__main__":
     np.set_printoptions(precision=3, suppress=True)
-    T = fk(0, -90, 90, 0) #d1 rail, th2 base, th3 arm1, th4 arm2
+    T = fk(0, -90, 90, 0)  # d1 rail, th2 base, th3 arm1, th4 arm2
     print(T)
     print(pose(T))

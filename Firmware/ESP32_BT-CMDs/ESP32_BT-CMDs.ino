@@ -320,7 +320,7 @@ void motorBrake() {
 }
 
 struct RailCtl {
-    float kp = 20.0f, ki = 10.0f, kd = 0.5f;
+    float kp = 17.0f, ki = 9.0f, kd = 1.0f;
     float tolerance_mm   = 0.5f;
     int   max_duty       = 800;
     int   stall_duty     = 400;
