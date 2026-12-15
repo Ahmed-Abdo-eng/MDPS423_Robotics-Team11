@@ -14,29 +14,45 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from yolo_produce import detect_produce
+
 NODE_TCP_HOST, NODE_TCP_PORT = "127.0.0.1", 5005
 NODE_HTTP_URL = "http://127.0.0.1:8765"
+DEFAULT_CAM_URL = "http://192.168.1.101:8080/video"
 
 WORLD_VIEW_MM = (-20.0, -300.0, 855.0, 300.0)
-CAMERA_HEIGHT_MM = 800.0
 PICK_Z_MM = 22.0
-PLACE_Z_MM = 32.0
-HOVER_Z_MM = 110.0
-SAFE_SWING_Z = 125.0
-SAFE_SWING_R = 120.0
-JAW_OPEN, JAW_CLOSE, CLOSED_LOOP_KP = 75.0, 22.0, 0.35
-HOME_LOOK_POSE = (120.0, 120.0, 125.0, JAW_OPEN)
+PLACE_Z_MM = 100.0
 
 PLANE_SPECS = {
-    0: {"key": "main_pick",    "title": "MAIN PICK",    "w": 320.0, "h": 180.0, "color": "#38bdf8", "default_xy": (600.0, -195.0)},
-    1: {"key": "ripe_fruit",   "title": "RIPE FRUIT",   "w": 190.0, "h": 180.0, "color": "#f43f5e", "default_xy": (110.0,  195.0)},
-    2: {"key": "young_fruit",  "title": "YOUNG FRUIT",  "w": 190.0, "h": 180.0, "color": "#a3e635", "default_xy": (315.0,  195.0)},
-    3: {"key": "ripe_veggie",  "title": "RIPE VEGGIE",  "w": 190.0, "h": 180.0, "color": "#facc15", "default_xy": (520.0,  195.0)},
-    4: {"key": "young_veggie", "title": "YOUNG VEGGIE", "w": 190.0, "h": 180.0, "color": "#22c55e", "default_xy": (725.0,  195.0)},
-    5: {"key": "others",       "title": "OTHERS",       "w": 190.0, "h": 180.0, "color": "#c084fc", "default_xy": (140.0, -195.0)},
+    0: {"key": "main_box", "title": "MAIN", "w": 751.5, "h": 180.0, "color": "#38bdf8", "default_xy": (417.5, -195.0)},
+    1: {"key": "box_1",    "title": "RF",   "w": 190.0, "h": 180.0, "color": "#f43f5e", "default_xy": (110.0,  195.0)},
+    2: {"key": "box_2",    "title": "YF",   "w": 190.0, "h": 180.0, "color": "#a3e635", "default_xy": (315.0,  195.0)},
+    3: {"key": "box_3",    "title": "RV",   "w": 190.0, "h": 180.0, "color": "#facc15", "default_xy": (520.0,  195.0)},
+    4: {"key": "box_4",    "title": "YV",   "w": 190.0, "h": 180.0, "color": "#22c55e", "default_xy": (725.0,  195.0)},
 }
+
+BIN_TO_PLANE = {
+    "Ripe Fruit":   "box_1",
+    "Young Fruit":  "box_2",
+    "Ripe Veggie":  "box_3",
+    "Young Veggie": "box_4",
+}
+
+ITEM_MARKER_MAP = {
+    10: {"item": "ITEM 1", "label": "ITEM 1 -> RF", "plane": "box_1"},
+    11: {"item": "ITEM 2", "label": "ITEM 2 -> YF", "plane": "box_2"},
+    13: {"item": "ITEM 3", "label": "ITEM 3 -> RV", "plane": "box_3"},
+    12: {"item": "ITEM 4", "label": "ITEM 4 -> YV", "plane": "box_4"},
+}
+
 CALIB_FILE = Path(__file__).with_name("camera_calib.json")
 SLOT_OFFSETS_MM = [(-45.0, +42.0), (+45.0, +42.0), (-45.0, -42.0), (+45.0, -42.0)]
+
+
+def hex_to_bgr(hex_color: str) -> tuple[int, int, int]:
+    h = hex_color.lstrip("#")
+    return (int(h[4:6], 16), int(h[2:4], 16), int(h[0:2], 16))
 
 
 class NodeClient:
@@ -92,20 +108,29 @@ class NodeClient:
         except Exception:
             pass
 
-    def move_and_wait(self, x: float, y: float, z: float, jaw: float, vision_state: str = "", vision_sees: str = "", timeout_s: float = 12.0) -> bool:
-        msg = {"x": round(x, 1), "y": round(y, 1), "z": round(z, 1), "psi": 0.0, "jaw": round(jaw, 1), "vision_state": vision_state, "vision_sees": vision_sees}
-        if not self.send_cmd(msg).get("ok"):
+    def pick_and_place_and_wait(self, pick_xyz: tuple[float, float, float], place_xyz: tuple[float, float, float], vision_state: str = "", vision_sees: str = "", timeout_s: float = 35.0) -> bool:
+        px, py, pz = pick_xyz
+        bx, by, bz = place_xyz
+        msg = {
+            "pick": {"x": round(px, 1), "y": round(py, 1), "z": round(pz, 1)},
+            "place": {"x": round(bx, 1), "y": round(by, 1), "z": round(bz, 1)},
+            "vision_state": vision_state,
+            "vision_sees": vision_sees,
+        }
+        res = self.send_cmd(msg)
+        if not res.get("ok"):
             return False
+        wait_limit = max(timeout_s, float(res.get("duration", 0.0)) + 8.0)
         t0 = time.monotonic()
-        time.sleep(0.06)
-        while time.monotonic() - t0 < timeout_s:
+        time.sleep(0.08)
+        while time.monotonic() - t0 < wait_limit:
             st = self.get_state()
             if st.get("halted"):
                 return False
-            if st.get("status") == "idle":
+            if not st.get("moving", False) and st.get("status") == "idle":
                 return True
-            time.sleep(0.06)
-        return True
+            time.sleep(0.08)
+        return False
 
 
 def build_view_homography(width: int = 640, height: int = 480) -> tuple[np.ndarray, np.ndarray]:
@@ -141,7 +166,6 @@ class DynamicPlaneTracker:
         self.params = cv2.aruco.DetectorParameters()
         self.detector = cv2.aruco.ArucoDetector(self.aruco_dict, self.params)
         self.planes: dict[str, dict] = {}
-        self.slot_counts: dict[str, int] = {spec["key"]: 0 for spec in PLANE_SPECS.values()}
         for mid, spec in PLANE_SPECS.items():
             cx, cy = spec["default_xy"]
             self.planes[spec["key"]] = {
@@ -155,43 +179,87 @@ class DynamicPlaneTracker:
                 "color": spec["color"],
                 "seen": False,
             }
+        self.slot_counts: dict[str, int] = {k: 0 for k in self.planes}
+        self.frame_borders: dict[int, dict] = {}
 
     def load_saved_planes(self, saved: dict):
         for k, xy in (saved or {}).items():
             if k in self.planes and "x" in xy and "y" in xy:
                 self.planes[k]["x"], self.planes[k]["y"] = float(xy["x"]), float(xy["y"])
 
-    def update_from_frame(self, gray: np.ndarray, H: np.ndarray, freeze_positions: bool = False) -> list[tuple[int, int, int, int]]:
+    def inside_main_box(self, rx: float, ry: float, margin_mm: float = 15.0) -> bool:
+        mp = self.planes["main_box"]
+        mx0, mx1 = mp["x"] - mp["w"] / 2.0, mp["x"] + mp["w"] / 2.0
+        my0, my1 = mp["y"] - mp["h"] / 2.0, mp["y"] + mp["h"] / 2.0
+        return (mx0 - margin_mm <= rx <= mx1 + margin_mm) and (my0 - margin_mm <= ry <= my1 + margin_mm)
+
+    def update_from_frame(self, gray: np.ndarray, H: np.ndarray, freeze_positions: bool = False) -> list[dict]:
         corners, ids, _ = self.detector.detectMarkers(gray)
-        marker_boxes_px: list[tuple[int, int, int, int]] = []
         seen_now = set()
+        items: list[dict] = []
+        deferred_markers: list[tuple[int, np.ndarray, float, float]] = []
+
         if ids is not None:
-            for c, mid_arr in zip(corners, ids):
-                mid = int(mid_arr[0])
-                pts = c[0]
-                x_min, y_min = int(np.min(pts[:, 0])) - 6, int(np.min(pts[:, 1])) - 6
-                x_max, y_max = int(np.max(pts[:, 0])) + 6, int(np.max(pts[:, 1])) + 6
-                marker_boxes_px.append((x_min, y_min, x_max, y_max))
-                if mid in PLANE_SPECS and not freeze_positions:
-                    u, v = float(np.mean(pts[:, 0])), float(np.mean(pts[:, 1]))
-                    rx, ry = px_to_robot(H, u, v)
-                    rx, ry = clamp_reachable_xy(rx, ry)
-                    key = PLANE_SPECS[mid]["key"]
-                    prev = self.planes[key]
-                    if not prev["seen"] or math.hypot(rx - prev["x"], ry - prev["y"]) > 25.0:
-                        prev["x"], prev["y"] = round(rx, 1), round(ry, 1)
-                    else:
-                        prev["x"] = round(0.35 * prev["x"] + 0.65 * rx, 1)
-                        prev["y"] = round(0.35 * prev["y"] + 0.65 * ry, 1)
-                    prev["seen"] = True
-                    seen_now.add(key)
-        for k, p in self.planes.items():
-            if k not in seen_now:
-                p["seen"] = False
-        return marker_boxes_px
+            for c, mid_val in zip(corners, np.asarray(ids).reshape(-1)):
+                mid = int(mid_val)
+                pts = np.asarray(c).reshape(-1, 2)
+                u, v = float(np.mean(pts[:, 0])), float(np.mean(pts[:, 1]))
+                if mid in PLANE_SPECS:
+                    if not freeze_positions:
+                        rx, ry = px_to_robot(H, u, v)
+                        rx, ry = clamp_reachable_xy(rx, ry)
+                        key = PLANE_SPECS[mid]["key"]
+                        prev = self.planes[key]
+                        if not prev["seen"] or math.hypot(rx - prev["x"], ry - prev["y"]) > 25.0:
+                            prev["x"], prev["y"] = round(rx, 1), round(ry, 1)
+                        else:
+                            prev["x"] = round(0.35 * prev["x"] + 0.65 * rx, 1)
+                            prev["y"] = round(0.35 * prev["y"] + 0.65 * ry, 1)
+                        prev["seen"] = True
+                    seen_now.add(PLANE_SPECS[mid]["key"])
+                elif mid in ITEM_MARKER_MAP:
+                    deferred_markers.append((mid, pts, u, v))
+
+        for mid, spec in PLANE_SPECS.items():
+            if spec["key"] not in seen_now:
+                self.planes[spec["key"]]["seen"] = False
+
+        self.frame_borders = {}
+        for mid, pts, u, v in deferred_markers:
+            rx, ry = px_to_robot(H, u, v)
+            meta = ITEM_MARKER_MAP[mid]
+            if self.inside_main_box(rx, ry):
+                cx, cy = clamp_reachable_xy(rx, ry)
+                r_px = max(12.0, float(np.max(np.linalg.norm(pts - np.array([u, v]), axis=1))))
+                items.append({
+                    "id": mid,
+                    "item": meta["item"],
+                    "u": u,
+                    "v": v,
+                    "r_px": r_px,
+                    "pts": pts.astype(int),
+                    "x": cx,
+                    "y": cy,
+                    "z": PICK_Z_MM,
+                    "plane": meta["plane"],
+                    "label": meta["label"],
+                })
+            else:
+                self.frame_borders[mid] = {
+                    "id": mid,
+                    "name": f"BORDER {meta['item'].split()[-1]}",
+                    "u": u,
+                    "v": v,
+                    "rx": round(rx, 1),
+                    "ry": round(ry, 1),
+                    "pts": pts.astype(int),
+                }
+
+        items.sort(key=lambda d: (int(d["item"].split()[-1]), d["x"]))
+        return items
 
     def next_slot_xy(self, plane_key: str) -> tuple[float, float, int]:
-        p = self.planes.get(plane_key, self.planes["others"])
+        p = self.planes[plane_key]
         idx = self.slot_counts[p["key"]] % 4
         self.slot_counts[p["key"]] += 1
         dx, dy = SLOT_OFFSETS_MM[idx]
@@ -234,7 +302,7 @@ class SimArUcoCamera:
         self.H_inv = H_inv
         self.swapped = swapped
         self.aruco_dict = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
-        self.marker_imgs = {mid: cv2.aruco.generateImageMarker(self.aruco_dict, mid, 26) for mid in range(6)}
+        self.marker_imgs = {mid: cv2.aruco.generateImageMarker(self.aruco_dict, mid, 26) for mid in (0, 1, 2, 3, 4, 10, 11, 12, 13)}
         self.items = self._spawn_items()
         self.last_t = time.monotonic()
 
@@ -242,8 +310,7 @@ class SimArUcoCamera:
         if not self.swapped:
             return {mid: spec["default_xy"] for mid, spec in PLANE_SPECS.items()}
         return {
-            0: (220.0, -195.0),
-            5: (680.0, -195.0),
+            0: (417.5, -195.0),
             1: (725.0,  195.0),
             2: (520.0,  195.0),
             3: (315.0,  195.0),
@@ -251,13 +318,11 @@ class SimArUcoCamera:
         }
 
     def _spawn_items(self):
-        cx, cy = self.layout_centers()[0]
         return [
-            {"dx": -120.0, "dy": -52.0, "kind": "tomato_ripe"},
-            {"dx":    0.0, "dy":  56.0, "kind": "banana_ripe"},
-            {"dx":   60.0, "dy": -52.0, "kind": "apple_young"},
-            {"dx":  120.0, "dy":  52.0, "kind": "lemon_ripe"},
-            {"dx": -120.0, "dy":  52.0, "kind": "pepper_young"},
+            {"dx": -240.0, "dy": -40.0, "id": 10},
+            {"dx":  -80.0, "dy": -40.0, "id": 11},
+            {"dx":   80.0, "dy":  40.0, "id": 13},
+            {"dx":  240.0, "dy":  40.0, "id": 12},
         ]
 
     def toggle_swap(self):
@@ -289,17 +354,10 @@ class SimArUcoCamera:
         mcx, mcy = centers[0]
         for it in self.items:
             u, v = robot_to_px(self.H_inv, mcx + it["dx"], mcy + it["dy"])
-            k = it["kind"]
-            if k == "tomato_ripe":
-                cv2.circle(img, (u, v), 14, (25, 25, 225), -1)
-            elif k == "banana_ripe":
-                cv2.ellipse(img, (u, v), (24, 8), 20, 0, 360, (25, 215, 245), -1)
-            elif k == "apple_young":
-                cv2.circle(img, (u, v), 14, (45, 200, 115), -1)
-            elif k == "lemon_ripe":
-                cv2.ellipse(img, (u, v), (16, 11), 0, 0, 360, (30, 215, 240), -1)
-            elif k == "pepper_young":
-                cv2.rectangle(img, (u - 13, v - 13), (u + 13, v + 13), (35, 135, 45), -1)
+            m_img = cv2.cvtColor(self.marker_imgs[it["id"]], cv2.COLOR_GRAY2BGR)
+            x0, y0 = max(2, u - 13), max(2, v - 13)
+            cv2.rectangle(img, (x0 - 4, y0 - 4), (x0 + 30, y0 + 30), (255, 255, 255), -1)
+            img[y0:y0 + 26, x0:x0 + 26] = m_img
 
         r0, r1 = robot_to_px(self.H_inv, 0.0, 0.0), robot_to_px(self.H_inv, 835.0, 0.0)
         cv2.line(img, r0, r1, (65, 75, 90), 7)
@@ -308,93 +366,15 @@ class SimArUcoCamera:
         return img
 
 
-def detect_produce(hsv: np.ndarray, gray: np.ndarray, H: np.ndarray, planes: dict, marker_boxes_px: list[tuple[int, int, int, int]]) -> list[dict]:
-    m_red = cv2.bitwise_or(
-        cv2.inRange(hsv, np.array([0, 115, 65]), np.array([11, 255, 255])),
-        cv2.inRange(hsv, np.array([168, 115, 65]), np.array([180, 255, 255])),
-    )
-    m_yellow = cv2.inRange(hsv, np.array([17, 100, 80]), np.array([34, 255, 255]))
-    m_green = cv2.inRange(hsv, np.array([35, 65, 45]), np.array([88, 255, 255]))
-    m_ee = cv2.inRange(hsv, np.array([94, 115, 80]), np.array([130, 255, 255]))
-
-    local_bg = cv2.GaussianBlur(gray, (91, 91), 0)
-    m_other_fg = cv2.bitwise_and(cv2.inRange(cv2.absdiff(gray, local_bg), 38, 255), cv2.dilate(cv2.Canny(gray, 55, 140), np.ones((5, 5), np.uint8)))
-
-    m_all = cv2.bitwise_or(cv2.bitwise_or(m_red, m_yellow), cv2.bitwise_or(m_green, m_other_fg))
-    m_all = cv2.bitwise_and(m_all, cv2.bitwise_not(cv2.dilate(m_ee, np.ones((9, 9), np.uint8))))
-    for (x0, y0, x1, y1) in marker_boxes_px:
-        cv2.rectangle(m_all, (max(0, x0), max(0, y0)), (min(gray.shape[1], x1), min(gray.shape[0], y1)), 0, -1)
-
-    m_all = cv2.morphologyEx(m_all, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
-    m_all = cv2.morphologyEx(m_all, cv2.MORPH_CLOSE, np.ones((11, 11), np.uint8))
-
-    cnts, _ = cv2.findContours(m_all, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    mp = planes["main_pick"]
-    mx0, mx1 = mp["x"] - mp["w"] / 2.0, mp["x"] + mp["w"] / 2.0
-    my0, my1 = mp["y"] - mp["h"] / 2.0, mp["y"] + mp["h"] / 2.0
-
-    items: list[dict] = []
-    for c in cnts:
-        area = cv2.contourArea(c)
-        if area < 150 or area > 11000:
-            continue
-        M = cv2.moments(c)
-        if M["m00"] <= 1e-5:
-            continue
-        u, v = M["m10"] / M["m00"], M["m01"] / M["m00"]
-        rx, ry = px_to_robot(H, u, v)
-        if not (mx0 - 15.0 <= rx <= mx1 + 15.0 and my0 - 15.0 <= ry <= my1 + 15.0):
-            continue
-
-        perim = max(1e-3, cv2.arcLength(c, True))
-        circularity = 4.0 * math.pi * area / (perim * perim)
-        rect = cv2.minAreaRect(c)
-        rw, rh = rect[1]
-        aspect = max(rw, rh) / max(1.0, min(rw, rh))
-        _, r_px = cv2.minEnclosingCircle(c)
-
-        obj_mask = np.zeros_like(gray)
-        cv2.drawContours(obj_mask, [c], -1, 255, -1)
-        tot = max(1, cv2.countNonZero(obj_mask))
-        r_red = cv2.countNonZero(cv2.bitwise_and(m_red, obj_mask)) / tot
-        r_yel = cv2.countNonZero(cv2.bitwise_and(m_yellow, obj_mask)) / tot
-        r_grn = cv2.countNonZero(cv2.bitwise_and(m_green, obj_mask)) / tot
-        mean_v = float(cv2.mean(hsv[:, :, 2], mask=obj_mask)[0])
-
-        if aspect >= 1.85 and (r_yel >= 0.35 or r_grn >= 0.35):
-            if r_yel >= r_grn:
-                label, plane_key = "Banana (RIPE)", "ripe_fruit"
-            else:
-                label, plane_key = "Banana (YOUNG)", "young_fruit"
-        elif r_red >= 0.40 and circularity >= 0.58:
-            label, plane_key = "Tomato / Apple (RIPE)", "ripe_fruit"
-        elif r_yel >= 0.40 and circularity >= 0.55:
-            label, plane_key = "Lemon (RIPE)", "ripe_veggie"
-        elif r_grn >= 0.40:
-            if circularity >= 0.74 and mean_v >= 155.0:
-                label, plane_key = "Apple / Tomato (YOUNG)", "young_fruit"
-            else:
-                label, plane_key = "Bell Pepper / Lemon (YOUNG)", "young_veggie"
-        else:
-            label, plane_key = "Other Item", "others"
-
-        cx, cy = clamp_reachable_xy(rx, ry)
-        items.append({
-            "u": float(u), "v": float(v), "r_px": float(r_px),
-            "x": cx, "y": cy, "z": PICK_Z_MM,
-            "plane": plane_key, "label": label,
-        })
-
-    items.sort(key=lambda d: d["x"])
-    return items
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sim", action="store_true")
-    ap.add_argument("--swap-layout", action="store_true", help="Swap Main Pick Plane to the left and sorting planes to the right")
-    ap.add_argument("--cam", default="0")
+    ap.add_argument("--swap-layout", action="store_true", help="Swap sorting boxes order")
+    ap.add_argument("--cam", default=DEFAULT_CAM_URL)
     ap.add_argument("--mode", default="", choices=["", "manual", "sort"])
+    ap.add_argument("--conf", type=float, default=0.25)
+    ap.add_argument("--aruco-only", action="store_true", help="Disable YOLO produce detection and sort ArUco ITEM 1-4 only")
+    ap.add_argument("--any-box", action="store_true", help="Allow YOLO picks outside MAIN (for tabletop testing)")
     ap.add_argument("--headless", action="store_true")
     ap.add_argument("--log-csv", default="vision_eval_log.csv")
     args = ap.parse_args()
@@ -419,27 +399,24 @@ def main():
     if not args.sim:
         cap = cv2.VideoCapture(int(args.cam) if str(args.cam).isdigit() else args.cam)
         if not cap.isOpened():
+            print(f"[VISION] Camera {args.cam} unavailable; falling back to SimArUcoCamera")
             sim_cam = SimArUcoCamera(H_inv, swapped=args.swap_layout)
 
     plane_tracker = DynamicPlaneTracker()
     plane_tracker.load_saved_planes(saved_planes)
     ee_tracker = EndEffectorTracker()
     busy_lock, busy = threading.Lock(), False
-    ee_latest = {"detected": False, "x": 120.0, "y": 120.0, "z": 125.0, "vx": 0.0, "vy": 0.0, "speed": 0.0}
     last_frame_t = last_stat_t = 0.0
 
-    eval_file = Path(args.log_csv).open("w", newline="", encoding="utf-8")
+    log_path = Path(args.log_csv)
+    try:
+        eval_file = log_path.open("w", newline="", encoding="utf-8")
+    except PermissionError:
+        log_path = log_path.with_stem(f"{log_path.stem}_{int(time.time())}")
+        print(f"[VISION] {args.log_csv} is locked; logging to {log_path}")
+        eval_file = log_path.open("w", newline="", encoding="utf-8")
     eval_writer = csv.writer(eval_file)
     eval_writer.writerow(["t", "fk_x", "fk_y", "fk_z", "fk_speed", "cam_x", "cam_y", "cam_z", "cam_vx", "cam_vy", "cam_speed", "err_xy_mm"])
-
-    def cl_move(tx: float, ty: float, tz: float, jaw: float, s_txt: str, sees: str) -> bool:
-        ok = node.move_and_wait(tx, ty, tz, jaw, s_txt, sees)
-        if ok and ee_latest.get("detected"):
-            ex, ey = tx - ee_latest["x"], ty - ee_latest["y"]
-            if 2.0 < math.hypot(ex, ey) < 40.0:
-                tx2, ty2 = clamp_reachable_xy(tx + CLOSED_LOOP_KP * ex, ty + CLOSED_LOOP_KP * ey)
-                node.move_and_wait(tx2, ty2, tz, jaw, f"{s_txt} [CL-Trim]", sees)
-        return ok
 
     def execute_sort(item: dict):
         nonlocal busy
@@ -448,23 +425,14 @@ def main():
             bx, by, slot = plane_tracker.next_slot_xy(pkey)
             ptitle = plane_tracker.planes[pkey]["title"]
             sees = f"{item['label']} @ ({px:.0f},{py:.0f})mm -> {ptitle} [Slot #{slot}]"
-
-            node.move_and_wait(px, SAFE_SWING_R, SAFE_SWING_Z, JAW_OPEN, f"STEP 1 — Rail to X={px:.0f}", sees)
-            if py < 0:
-                node.move_and_wait(px, -SAFE_SWING_R, SAFE_SWING_Z, JAW_OPEN, "STEP 2 — Swing to Pick Plane", sees)
-            cl_move(px, py, HOVER_Z_MM, JAW_OPEN, f"STEP 3 — Hover {item['label']}", sees)
-            cl_move(px, py, pz, JAW_OPEN, f"STEP 4 — Lower Z={pz:.0f}", sees)
-            node.move_and_wait(px, py, pz, JAW_CLOSE, f"STEP 5 — Grip {item['label']}", sees)
-            if sim_cam:
+            ok = node.pick_and_place_and_wait(
+                (px, py, pz),
+                (bx, by, PLACE_Z_MM),
+                f"PATH PLAN — {item['label']} #{slot}",
+                sees,
+            )
+            if ok and sim_cam:
                 sim_cam.remove_nearest(px, py)
-            node.move_and_wait(px, -SAFE_SWING_R if py < 0 else SAFE_SWING_R, SAFE_SWING_Z, JAW_CLOSE, "STEP 6 — Lift & Retract", sees)
-            if (py < 0) != (by < 0):
-                node.move_and_wait(px, SAFE_SWING_R if by > 0 else -SAFE_SWING_R, SAFE_SWING_Z, JAW_CLOSE, f"STEP 7 — Swing to {ptitle}", sees)
-            node.move_and_wait(bx, by, HOVER_Z_MM, JAW_CLOSE, f"STEP 8A — Above {ptitle} #{slot}", sees)
-            node.move_and_wait(bx, by, PLACE_Z_MM, JAW_CLOSE, f"STEP 8B — Place on {ptitle} #{slot}", sees)
-            node.move_and_wait(bx, by, PLACE_Z_MM, JAW_OPEN, f"STEP 9 — Release on {ptitle} #{slot}", sees)
-            node.move_and_wait(bx, by, HOVER_Z_MM, JAW_OPEN, "STEP 9B — Lift Clear", sees)
-            node.move_and_wait(*HOME_LOOK_POSE, "IDLE — Ready", "Scanning ArUco planes...")
         finally:
             with busy_lock:
                 busy = False
@@ -487,40 +455,87 @@ def main():
             denoised = cv2.GaussianBlur(frame, (5, 5), 0)
             hsv, gray = cv2.cvtColor(denoised, cv2.COLOR_BGR2HSV), cv2.cvtColor(denoised, cv2.COLOR_BGR2GRAY)
 
-            marker_boxes = plane_tracker.update_from_frame(gray, H, freeze_positions=(mode == "sort"))
+            aruco_items = plane_tracker.update_from_frame(gray, H, freeze_positions=(mode == "sort"))
             ee_cam = ee_tracker.update(hsv, fk_tip, H)
-            ee_latest = ee_cam
-            items = detect_produce(hsv, gray, H, plane_tracker.planes, marker_boxes)
 
             err_xy = math.hypot(float(fk_tip["x"]) - ee_cam["x"], float(fk_tip["y"]) - ee_cam["y"]) if ee_cam["detected"] else 0.0
             eval_writer.writerow([round(time.time(), 3), fk_tip["x"], fk_tip["y"], fk_tip["z"], float(st.get("speed", 0.0)),
                                   ee_cam["x"], ee_cam["y"], ee_cam["z"], ee_cam["vx"], ee_cam["vy"], ee_cam["speed"], round(err_xy, 2)])
 
-            vis = denoised.copy()
+            vis = frame.copy()
+
+            # Draw only the rectangular borders of the 5 boxes
+            for spec in PLANE_SPECS.values():
+                p = plane_tracker.planes[spec["key"]]
+                tl = robot_to_px(H_inv, p["x"] - p["w"] / 2.0, p["y"] + p["h"] / 2.0)
+                br = robot_to_px(H_inv, p["x"] + p["w"] / 2.0, p["y"] - p["h"] / 2.0)
+                col = hex_to_bgr(p["color"])
+                cv2.rectangle(vis, tl, br, col, 2)
+                cv2.putText(vis, p["title"], (tl[0] + 5, max(36, tl[1] + 16)), cv2.FONT_HERSHEY_SIMPLEX, 0.42, col, 1)
+
+            yolo_items: list[dict] = []
+            outside_dets: list[dict] = []
+
+            if not args.aruco_only and not sim_cam:
+                for d in detect_produce(frame, conf=args.conf):
+                    u, v = d["center_px"]
+                    rx, ry = px_to_robot(H, u, v)
+                    x1, y1, x2, y2 = d["bbox"]
+                    pts = np.array([[x1, y1], [x2, y1], [x2, y2], [x1, y2]], dtype=np.int32)
+                    in_pick = args.any_box or plane_tracker.inside_main_box(rx, ry)
+                    if in_pick:
+                        cx, cy = clamp_reachable_xy(rx, ry)
+                        yolo_items.append({
+                            "item": d["item"],
+                            "u": float(u),
+                            "v": float(v),
+                            "pts": pts,
+                            "x": cx,
+                            "y": cy,
+                            "z": PICK_Z_MM,
+                            "plane": BIN_TO_PLANE.get(d["bin"], "box_4"),
+                            "label": f"{d['item']} -> {d['bin']} ({d['conf']:.2f})",
+                            "conf": d["conf"],
+                        })
+                    else:
+                        outside_dets.append({"u": u, "v": v, "pts": pts, "label": f"{d['item']} -> {d['bin']} ({d['conf']:.2f})"})
+
+                yolo_items.sort(key=lambda d: (-d["conf"], d["x"]))
+
+            for od in outside_dets:
+                cv2.polylines(vis, [od["pts"]], True, (148, 163, 184), 1)
+                x1, y1 = int(od["pts"][0][0]), int(od["pts"][0][1])
+                cv2.putText(vis, od["label"], (x1, max(36, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.40, (148, 163, 184), 1)
+
+            items = yolo_items if yolo_items else aruco_items
 
             for it in items:
                 u, v = int(it["u"]), int(it["v"])
-                cv2.circle(vis, (u, v), int(it["r_px"]) + 3, (52, 211, 153), 2)
-                cv2.putText(vis, f"{it['label']} -> {it['plane'].upper()}", (u - 55, v - 16), cv2.FONT_HERSHEY_SIMPLEX, 0.36, (52, 211, 153), 1)
+                cv2.polylines(vis, [it["pts"]], True, (52, 211, 153), 2)
+                cv2.circle(vis, (u, v), 4, (52, 211, 153), -1)
+                x1, y1 = int(it["pts"][0][0]), int(it["pts"][0][1])
+                cv2.putText(vis, it["label"], (max(4, x1), max(36, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (52, 211, 153), 2)
 
             if ee_cam.get("detected"):
                 cv2.circle(vis, (ee_cam["u"], ee_cam["v"]), 12, (56, 189, 248), 2)
 
-            seen_cnt = sum(1 for p in plane_tracker.planes.values() if p["seen"])
-            hud = f"V2 ({seen_cnt}/6 planes) | FK:({fk_tip['x']:.0f},{fk_tip['y']:.0f}) | CAM_EE:({ee_cam['x']:.0f},{ee_cam['y']:.0f}) V={ee_cam['speed']:.0f}mm/s"
+            seen_cnt = sum(1 for spec in PLANE_SPECS.values() if plane_tracker.planes[spec["key"]]["seen"])
+            border_cnt = len(plane_tracker.frame_borders)
+            src_tag = "ArUco" if args.aruco_only or sim_cam else "YOLOv8+ArUco"
+            hud = f"V2 {src_tag} ({seen_cnt}/5 boxes, {len(items)} items) | FK:({fk_tip['x']:.0f},{fk_tip['y']:.0f})"
             cv2.rectangle(vis, (0, 0), (640, 22), (15, 23, 42), -1)
             cv2.putText(vis, hud, (6, 15), cv2.FONT_HERSHEY_SIMPLEX, 0.33, (226, 232, 240), 1)
 
             if items:
                 first = items[0]
-                sees_txt = f"{len(items)} item(s): {first['label']} @ ({first['x']:.0f},{first['y']:.0f})mm -> {first['plane'].upper()} | Markers:{seen_cnt}/6"
+                sees_txt = f"{len(items)} item(s): {first['label']} @ ({first['x']:.0f},{first['y']:.0f})mm | Boxes:{seen_cnt}/5 | Borders:{border_cnt}/4"
                 if mode == "sort":
                     with busy_lock:
                         if not busy and not halted:
                             busy = True
                             threading.Thread(target=execute_sort, args=(first,), daemon=True).start()
             else:
-                sees_txt = f"Main Pick Plane clear | ArUco Markers tracked: {seen_cnt}/6"
+                sees_txt = f"MAIN clear (waiting for produce or ITEM 1-4) | Boxes:{seen_cnt}/5 | Borders:{border_cnt}/4"
 
             now = time.monotonic()
             if now - last_frame_t >= 0.12:
@@ -531,7 +546,7 @@ def main():
                 node.push_status(st.get("vision_state", f"MODE: {mode.upper()}"), sees_txt, plane_tracker.planes)
 
             if not args.headless:
-                cv2.imshow("Team 25 Vision V2 (ArUco Dynamic Planes)", vis)
+                cv2.imshow("Team 25 Vision V2 (MAIN -> RF/YF/RV/YV)", vis)
                 k = cv2.waitKey(30) & 0xFF
                 if k == ord("q"):
                     break
