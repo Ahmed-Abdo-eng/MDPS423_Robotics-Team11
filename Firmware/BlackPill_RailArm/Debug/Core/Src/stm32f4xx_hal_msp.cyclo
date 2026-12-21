@@ -1,8 +1,0 @@
-../Core/Src/stm32f4xx_hal_msp.c:64:6:HAL_MspInit	1
-../Core/Src/stm32f4xx_hal_msp.c:87:6:HAL_SPI_MspInit	2
-../Core/Src/stm32f4xx_hal_msp.c:126:6:HAL_SPI_MspDeInit	2
-../Core/Src/stm32f4xx_hal_msp.c:157:6:HAL_TIM_Base_MspInit	2
-../Core/Src/stm32f4xx_hal_msp.c:180:6:HAL_TIM_PWM_MspInit	2
-../Core/Src/stm32f4xx_hal_msp.c:197:6:HAL_TIM_MspPostInit	3
-../Core/Src/stm32f4xx_hal_msp.c:253:6:HAL_TIM_Base_MspDeInit	2
-../Core/Src/stm32f4xx_hal_msp.c:275:6:HAL_TIM_PWM_MspDeInit	2
